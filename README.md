@@ -1,20 +1,72 @@
-# Trademori 0.1.3
+# Trademori
 
-A local-only Python lab for testing a BTC/JPY spot strategy. No account, trading permissions, API keys, hosting, dependencies or paid database. The dashboard is in Indonesian. This version **cannot send orders**.
+[![CI](https://github.com/alamsyah10/trademori/actions/workflows/ci.yml/badge.svg)](https://github.com/alamsyah10/trademori/actions/workflows/ci.yml)
 
-The [90-day study](study/RESULTS.md) includes a transaction journal and daily balances. The initial strategy **lost money** after modeled costs.
+A lightweight, local-first algorithmic trading research platform for backtesting, paper trading, and strategy evaluation.
+
+Trademori is a Python research lab for BTC/JPY spot trading. It uses public GMO Coin market data, requires no exchange account or API keys, and has no third-party Python runtime dependencies. The dashboard is currently in Indonesian.
+
+**Simulation only (v0.1.3). Trademori cannot place real orders.**
+
+## Features
+
+- Historical backtesting using public candles, local CSV files, or synthetic demo data.
+- Live paper trading with a backend worker independent of the browser.
+- Risk-based position sizing, modeled fees and slippage, stop loss and take profit.
+- Connection diagnostics, temporary pre-entry recovery, and unresolved-position handling.
+- CSV exports and a documented historical experiment.
+- Local execution with uv or Docker Compose.
 
 ## Quick start
 
-Extract the ZIP. In the directory containing `app.py`, run one command in PowerShell.
+Clone the repository:
 
-```powershell
+```sh
+git clone https://github.com/alamsyah10/trademori.git
+cd trademori
+```
+
+### Docker (recommended)
+
+Install Docker with Compose v2 and stop any previous local Trademori instance.
+
+```sh
+docker compose up -d --build
+docker compose ps
+```
+
+Open [http://127.0.0.1:8765/](http://127.0.0.1:8765/).
+
+```sh
+docker compose logs -f
+docker compose down
+```
+
+Stop the virtual session and export CSV before stopping or rebuilding the container. Session state is in memory; restarting loses it. Keep Docker and the computer running. The published port is loopback-only; do not expose the unauthenticated dashboard to other hosts or untrusted containers. The health check verifies HTTP liveness, not GMO connectivity or worker progress.
+
+### Local execution with uv
+
+```sh
 uv run --no-project --python 3.12 python app.py
 ```
 
-If Python 3.11+ is already installed, `py app.py` on Windows or `python3 app.py` on macOS/Linux also works. The standard library is sufficient. uv may download Python on the first run.
+Python 3.11+ also works directly (`py app.py` on Windows or `python3 app.py` on macOS/Linux). Keep the terminal running. Stop the session before pressing Ctrl+C. If port 8765 is occupied, stop the previous instance.
 
-Open http://127.0.0.1:8765/ in a current browser on the same computer if it does not open automatically. Keep the terminal running. To end a session, click **Hentikan simulasi**, then press Ctrl+C in the terminal. No startup service is installed. If the port is occupied, stop the previous instance.
+## Initial research results
+
+The [90-day study](study/RESULTS.md) (30 September–28 December 2026, 20:00–22:00 JST) includes daily balances and a transaction journal.
+
+| Metric | Result |
+| --- | ---: |
+| Starting capital | ¥5,000 |
+| Complete sessions | 81 / 90 |
+| Trades | 35 |
+| Winning / losing trades | 9 / 26 |
+| Net return after modeled costs | -1.94% |
+| Ending balance | ¥4,903.04 |
+| Maximum end-of-session drawdown | 2.15% |
+
+The initial strategy lost money after modeled costs. Nine sessions lacked complete data. These results are not evidence of future profitability.
 
 ## Connection diagnostics
 
@@ -49,7 +101,22 @@ Keep Python and the computer running. The browser only displays worker state; re
 uv run --no-project --python 3.12 python -m unittest discover -s tests -v
 ```
 
-The strategy is a pure function in `trademori/strategy.py`. Sizing and fills live in `execution.py`. The historical runner and forward session use the same signals and cost model. Only `market.py` calls the public market API. The HTTP server binds to loopback, serves fixed assets and accepts same-app requests using a per-process token. Do not expose it to the internet.
+The strategy is a pure function in `trademori/strategy.py`. Sizing and fills live in `execution.py`. The historical runner and forward session use the same signals and cost model. `market.py` and `feed.py` handle public market data and connection diagnostics. The HTTP server binds to loopback by default, serves fixed assets and accepts same-app requests using a per-process token. Do not expose it to the internet.
+
+## Continuous integration
+
+GitHub Actions runs unit tests, Python and JavaScript syntax checks, and a Docker build and HTTP smoke test on pull requests and pushes to main. Tests do not require exchange credentials or live market data.
+
+```sh
+docker compose exec -T trademori uv run --no-project python -m unittest discover -s tests -v
+docker compose exec -T trademori uv run --no-project python app.py --check
+```
+
+The second command is a manual live connectivity diagnostic, not a CI requirement.
+
+## Roadmap
+
+Planned: durable SQLite session history, multiple strategies, out-of-sample evaluation, and performance visualization.
 
 ## Before any live integration
 
@@ -60,23 +127,3 @@ A future live adapter needs a supported account, current lot/fee checks, trading
 - [GMO Coin public API](https://api.coin.z.com/docs/en/)
 - [Spot trading rules](https://coin.z.com/jp/corp/product/info/exchange/)
 - [Current instrument metadata](https://api.coin.z.com/public/v1/symbols)
-
-## Docker (optional)
-
-Install Docker Desktop with Compose v2. Stop any local Trademori process first.
-
-```sh
-docker compose up -d --build
-docker compose ps
-docker compose logs -f
-```
-
-Open http://127.0.0.1:8765/ manually. The container uses Python 3.12 and uv without a project environment (no external Python dependencies). The published port is loopback-only; do not expose this unauthenticated dashboard to other hosts or untrusted containers. The health check checks HTTP liveness, not GMO connectivity or worker progress.
-
-```sh
-docker compose exec trademori uv run --no-project python -m unittest discover -s tests -v
-docker compose exec trademori uv run --no-project python app.py --check
-docker compose down
-```
-
-Stop the virtual session and export CSV before stopping or rebuilding the container. Session state is still in memory: restart policies do not recover sessions or positions. Docker must remain running and the computer must stay awake. No persistent volume is required yet.
