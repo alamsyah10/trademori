@@ -1,6 +1,8 @@
 services:
   trademori:
     build: .
+    volumes:
+      - trademori-data:/app/data
     ports:
       - "127.0.0.1:8765:8765"
     restart: unless-stopped
@@ -10,3 +12,6 @@ services:
       - no-new-privileges:true
     cap_drop:
       - ALL
+
+volumes:
+  trademori-data:

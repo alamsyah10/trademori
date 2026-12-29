@@ -6,7 +6,7 @@ A lightweight, local-first algorithmic trading research platform for backtesting
 
 Trademori is a Python research lab for BTC/JPY spot trading. It uses public GMO Coin market data, requires no exchange account or API keys, and has no third-party Python runtime dependencies. The dashboard is currently in Indonesian.
 
-**Simulation only (v0.1.3). Trademori cannot place real orders.**
+**Simulation only (v0.2.0). Trademori cannot place real orders.**
 
 ## Features
 
@@ -14,7 +14,7 @@ Trademori is a Python research lab for BTC/JPY spot trading. It uses public GMO 
 - Live paper trading with a backend worker independent of the browser.
 - Risk-based position sizing, modeled fees and slippage, stop loss and take profit.
 - Connection diagnostics, temporary pre-entry recovery, and unresolved-position handling.
-- CSV exports and a documented historical experiment.
+- SQLite paper journal, CSV exports and a documented historical experiment.
 - Local execution with uv or Docker Compose.
 
 ## Quick start
@@ -42,7 +42,7 @@ docker compose logs -f
 docker compose down
 ```
 
-Stop the virtual session and export CSV before stopping or rebuilding the container. Session state is in memory; restarting loses it. Keep Docker and the computer running. The published port is loopback-only; do not expose the unauthenticated dashboard to other hosts or untrusted containers. The health check verifies HTTP liveness, not GMO connectivity or worker progress.
+Stop the virtual session and export any CSV you want before rebuilding. Keep Docker and the computer awake during a run. The published port is loopback-only. Do not expose the dashboard to other hosts or untrusted containers. The health check verifies HTTP liveness only.
 
 ### Local execution with uv
 
@@ -51,6 +51,58 @@ uv run --no-project --python 3.12 python app.py
 ```
 
 Python 3.11+ also works directly (`py app.py` on Windows or `python3 app.py` on macOS/Linux). Keep the terminal running. Stop the session before pressing Ctrl+C. If port 8765 is occupied, stop the previous instance.
+
+## Architecture
+
+The browser starts and stops paper sessions. A Python worker keeps the active
+session running when the tab closes. Backtests and paper sessions share the
+same signal and cost calculations, but only paper sessions write to SQLite.
+
+```mermaid
+flowchart TD
+    UI["Browser dashboard"] --> API["Local HTTP server"]
+    API -->|Run a test| BT["Backtest"]
+    API -->|Start or stop| PS["Paper session"]
+    Worker["Background worker"] -->|Update| PS
+    BT --> Rules["Strategy and execution"]
+    PS --> Rules
+    BT -->|Historical candles| Data["Market data"]
+    PS -->|Quotes and candles| Data
+    Data --> Feed["GMO Coin public API"]
+    PS -->|State changes| Journal["SQLite journal"]
+    Journal --> DB[("trademori.db")]
+```
+
+The diagram shows the GMO Coin data path. CSV imports and synthetic backtests
+also work offline. See the [database diagram and session lifecycle](docs/DATABASE.md)
+for the records written at entry, exit and restart.
+
+## Paper journal
+
+Starting the server creates `data/trademori.db`. Docker stores it in the named volume
+`trademori-data` at `/app/data`. A local Python run has its own database. Use the
+same Compose project name to reuse the same volume. `docker compose down` keeps
+the volume. **The `-v` option deletes it.** Export results from older versions
+before upgrading. In-memory sessions from v0.1.x cannot be imported automatically.
+
+To read the 20 newest sessions in reverse order, run the command for your setup.
+Each line is a JSON object. An empty journal produces no lines.
+
+```sh
+# Docker
+docker compose exec -T trademori python app.py --history
+# Local
+uv run --no-project --python 3.12 python app.py --history
+```
+
+Each session starts with a fresh virtual balance. Restarting the server keeps
+the journal but ends the previous run. An open position is marked `unresolved`
+and has no recorded sale or final balance. The dashboard shows the current
+process's session. Use `--history` for earlier runs.
+
+Run one server per database. If a write fails, check disk space and permissions
+before restarting. Pending changes can be lost on shutdown. See the
+[storage and migration guide](docs/DATABASE.md#storage-and-migrations) before upgrading.
 
 ## Initial research results
 
@@ -84,7 +136,7 @@ time,open,high,low,close,volume
 2026-01-01 20:00,10000000,10020000,9995000,10015000,0.7
 ```
 
-Keep Python and the computer running. The browser only displays worker state; reopening the page retrieves the current session. A manual stop uses a recent bid only when the feed is healthy. Unresolved positions block new sessions until the process is restarted; record them before restarting. State remains in memory, and only CSV exports persist. No live orders.
+Reopening the browser retrieves the current session while the worker is running. A manual stop uses a recent bid only when the feed is healthy. An unresolved position blocks new sessions in the current process. Its journal entry remains unresolved after restart.
 
 ## Experiment design
 
@@ -105,7 +157,7 @@ The strategy is a pure function in `trademori/strategy.py`. Sizing and fills liv
 
 ## Continuous integration
 
-GitHub Actions runs unit tests, Python and JavaScript syntax checks, and a Docker build and HTTP smoke test on pull requests and pushes to main. Tests do not require exchange credentials or live market data.
+GitHub Actions runs unit tests, Python and JavaScript syntax checks, a Docker build, an HTTP smoke test and a container recreation check on pull requests and pushes to main. Tests do not require exchange credentials or live market data.
 
 ```sh
 docker compose exec -T trademori uv run --no-project python -m unittest discover -s tests -v
@@ -116,7 +168,7 @@ The second command is a manual live connectivity diagnostic, not a CI requiremen
 
 ## Roadmap
 
-Planned: durable SQLite session history, multiple strategies, out-of-sample evaluation, and performance visualization.
+Planned features include a session history dashboard, multiple strategies, out-of-sample evaluation, and performance visualization.
 
 ## Before any live integration
 
