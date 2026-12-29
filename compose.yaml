@@ -1,0 +1,12 @@
+services:
+  trademori:
+    build: .
+    ports:
+      - "127.0.0.1:8765:8765"
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 40s
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL

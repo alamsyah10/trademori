@@ -1,0 +1,189 @@
+"use strict";
+const $ = id => document.getElementById(id);
+const show = (id, ok) => { $(id).hidden = !ok; };
+const put = (id, value) => { $(id).textContent = value; };
+const fmt = (n, digits=2) => n.toLocaleString("id-ID", {maximumFractionDigits:digits});
+const yen = (n, signed=false) => (n<0 ? "−" : signed && n>0 ? "+" : "")+"¥"+fmt(Math.abs(n));
+const pad = n => String(n).padStart(2,"0");
+let paper = false, running = false, busy = false, session = null, timer, journal = [];
+const settings = () => Object.fromEntries(["capital","fee","slip","hour","source","days","end"].map(k=>[k,$(k).value]));
+
+for (let i=6; i<=22; i++) {
+  $("hour").add(new Option(pad(i)+":00 – "+pad(i+2)+":00", i, false, i===20));
+}
+function update(){
+  const source = $("source").value;
+  show("csvsettings",source==="csv");
+  show("gmosettings",source==="gmo");
+  $("parameters").disabled = busy || running;
+  $("submit").disabled = busy;
+  show("check",!running); $("check").disabled=busy;
+  $("backtab").disabled = $("papertab").disabled = busy || running;
+  show("submit",!running);
+  show("stop",running);
+  $("stop").disabled = busy;
+  put("risk",yen(Number($("capital").value)*.005));
+  put("submit",busy?"Memproses…":paper?"Mulai simulasi →":"Jalankan uji →");
+  put("caption",paper?"Data internet · setiap 10 detik. Sesi dimulai pada batas 5 menit berikutnya.":
+    source==="gmo"?"Unduh data publik. Pengujian 90 hari bisa memakan waktu beberapa menit.":
+    source==="demo"?"Data buatan, tanpa koneksi internet.":"CSV lokal · 5 menit · waktu JST. Format ada di README.");
+}
+function tab(isPaper){
+  paper = isPaper;
+  show("history",!paper && $("balance").textContent!=="—"); show("paper",paper); show("backsettings",!paper); show("error",false);
+  $("backtab").setAttribute("aria-pressed",!paper);
+  $("papertab").setAttribute("aria-pressed",paper);
+  put("title",paper?"Simulasi langsung":"Uji strategi");
+  update();
+}
+$("backtab").onclick = ()=>tab(false);
+$("papertab").onclick = ()=>tab(true);
+$("setup").oninput = update;
+
+async function api(path,payload) {
+  const response = await fetch("/"+path,{method:"POST",headers:{
+    "Content-Type":"application/json","X-Session":document.querySelector('meta[name="token"]').content
+  }, body:JSON.stringify(payload),signal:AbortSignal.timeout(path==="test"?300000:35000)});
+  const result = await response.json();
+  if(!response.ok) throw Error(result.error || "Data tidak tersedia.");
+  return result;
+}
+function chart(values){
+  const lo = Math.min(...values), hi = Math.max(...values);
+  const y = v => hi===lo ? 100 : 174-(v-lo)/(hi-lo)*148;
+  const points = values.map((v,i)=>[i*591/(values.length-1), y(v)]);
+  const path = "M"+points.map(p=>p.join(",")).join(" L");
+  const ticks = lo===hi ? [lo] : [hi,(hi+lo)/2,lo];
+  $("chart").innerHTML = `<defs><linearGradient id="shade" x2="0" y2="1"><stop stop-color="#bef288" stop-opacity=".28"/><stop offset="1" stop-color="#bef288" stop-opacity="0"/></linearGradient></defs>
+    ${ticks.map(v=>`<path d="M0 ${y(v)}h595" stroke="#466455"/><text x="687" y="${y(v)+5}" text-anchor="end" font-size="14" fill="#d1e5d6">${yen(v)}</text>`).join("")}
+    <path d="${path} L591 196 L0 196 Z" fill="url(#shade)"/>
+    <path d="M0 ${y(values[0])}h595" stroke="#d9e5db" stroke-dasharray="5 5"/>
+    <path d="${path}" stroke="#c7f38b" stroke-width="3" stroke-linejoin="round" fill="none"/>
+    <circle cx="591" cy="${points.at(-1)[1]}" r="5" fill="#c7f38b"/>`;
+}
+function render(r, params){
+  const {trades,curve,balance,start}=r;
+  journal=trades;
+  put("dataset", {gmo:"GMO COIN · HISTORIS",csv:"CSV LOKAL",demo:"DEMO · DATA SINTETIS"}[params.source]);
+  put("dates",curve[0].day+" — "+curve.at(-1).day+" · "+pad(params.hour)+":00 JST");
+  put("balance",yen(balance));
+  put("gain",yen(balance-start,true)+"  ("+fmt((balance/start-1)*100)+"%)");
+  $("gain").className=balance<start?"loss":"profit";
+  chart([start,...curve.map(p=>p.balance)]);
+  put("count",trades.length);put("win",trades.length?fmt(r.wins/trades.length*100)+"%":"—");
+  put("dd",fmt(r.drawdown)+"%");put("fees",yen(r.fees));
+  put("stress","Jika slippage naik dari "+fmt(+params.slip,3)+"% ke "+fmt(+params.slip*2,3)+"% per sisi, hasil bersihnya "+yen(r.stress,true)+".");
+  $("entries").replaceChildren();
+  for(const t of [...trades].reverse()){
+    const row=$("entries").insertRow();
+    for(const v of [t.day,t.entered+"–"+t.exited,fmt(t.qty,5),t.reason,yen(t.net,true)]){
+      row.insertCell().textContent=v;
+    }
+    row.lastChild.className=t.net<0?"minus":"plus";
+  }
+  $("export").disabled=!journal.length;
+  const rejected=curve.filter(p=>p.reason.includes("biaya")||p.reason.includes("Lot")).length;
+  put("skips",curve.length+" sesi · "+r.skipped+" data tidak lengkap · "+rejected+" ditolak oleh batas biaya/risiko · "+
+    (curve.length-r.skipped-rejected-trades.length)+" tanpa sinyal. Jam keluar menunjukkan awal candle 5 menit.");
+}
+$("export").onclick = ()=>save(journal,"trademori-historis.csv");
+function save(journal,filename){
+  if(!journal.length)return;
+  const columns=Object.keys(journal[0]);
+  const table=[columns.join(","),...journal.map(t=>columns.map(k=>t[k]).join(","))].join("\r\n");
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(new Blob([table],{type:"text/csv"}));
+  a.download=filename;a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+};
+function displaySession(r){
+  running=r.active; session=r.id;
+  put("price",r.bid?yen(r.bid):"—");put("clock",r.updated+" JST");
+  put("status",running?(r.position?"Posisi virtual terbuka":"Menunggu sinyal · "+r.count+" candle selesai"):r.unresolved?"Posisi belum terselesaikan":"Sesi selesai");
+  put("window",r.start+" – "+r.end+" JST");
+  const p=r.position, t=r.trade;
+  put("position",p ? fmt(p.units,5)+" BTC · Masuk "+yen(p.entry)+" · Stop "+yen(p.stop)+" · Target "+yen(p.target)+" · Estimasi bersih "+(r.estimate==null?"—":yen(r.estimate,true))
+    : t ? t.reason+" · "+fmt(t.qty,5)+" BTC · Fee "+yen(t.fees)+" · Hasil bersih "+yen(t.net,true) : "Tidak ada posisi virtual.");
+  $("log").replaceChildren(...r.notes.map(n=>{const el=document.createElement("p");el.textContent=n;return el;}));
+  show("savepaper",!!t);
+  if(t)$("savepaper").onclick=()=>save([t],"trademori-paper.csv");
+  if(r.failure){
+    put("status",running?"Mencoba koneksi ulang…":"Sesi berhenti · data pasar tidak tersedia");
+    put("error",r.failure);show("error",true);
+  }
+  if(running)timer=setTimeout(()=>request("tick"),10000);
+}
+async function request(action){
+  if(busy)return;
+  clearTimeout(timer);show("error",false);
+  show("diagnostic",false);
+  const params=settings();
+  busy=true; update();
+  try{
+    if(action==="test"){
+      show("history",false);
+      show("loading",true);
+      if(params.source==="csv"){
+        const f=$("csv").files[0];
+        if(!f||f.size>5000000)throw Error("Pilih satu file CSV hingga 5 MB.");
+        params.csv=await f.text();
+      }
+      render(await api(action,params),params);
+      show("history",true);
+    }else{
+      displaySession(await api(action,{...params,id:session}));
+    }
+  }catch(e){
+    if(action==="tick" && session){
+      put("status","Dashboard terputus · mencoba kembali");
+      put("error",readableError(e));show("error",true);
+      timer=setTimeout(()=>request("tick"),10000);
+      return;
+    }
+    running=false;
+    if(action==="test")show("history",false);
+    else {
+      show("savepaper",false);
+      put("status","Sesi tidak aktif");
+      put("position","Tidak ada transaksi riil. Sesi gagal atau dibatalkan tanpa penutupan baru.");
+      put("price","—"); put("window",""); put("clock","JST"); if(action==="start")$("log").replaceChildren();
+    }
+    put("error",readableError(e));show("error",true);
+  }finally{show("loading",false);busy=false;update();}
+}
+$("setup").onsubmit=e=>{e.preventDefault();if(!running)request(paper?"start":"test");};
+$("stop").onclick=()=>request("stop");
+window.addEventListener("pagehide",()=>clearTimeout(timer));
+window.addEventListener("pageshow",e=>{if(e.persisted)location.reload();});
+function readableError(e){
+  if(e.name==="TimeoutError")return "Waktu tunggu habis. Coba cek koneksi atau pilih periode historis lebih pendek.";
+  if(e.name==="TypeError")return "Server lokal tidak merespons. Pastikan PowerShell masih menjalankan app.py.";
+  return e.message;
+}
+$("check").onclick=async()=>{
+  if(busy || running)return;
+  busy=true;update();show("error",false);
+  show("diagnostic",true);
+  put("diagnostic","Memeriksa status, harga BTC dan candle GMO Coin…");
+  try{
+    const rows=await api("check",{});
+    const title=document.createElement("h2");
+    title.textContent=rows.every(item=>item.ok)?"Koneksi berhasil":"Ada pemeriksaan yang gagal";
+    $("diagnostic").replaceChildren(title,...rows.map(item=>{
+      const line=document.createElement("p");
+      line.textContent=item.message;
+      line.className=item.ok?"plus":"minus";
+      return line;
+    }));
+  }catch(e){
+    put("diagnostic",readableError(e));
+  }finally{busy=false;update();}
+};
+update();
+(async()=>{
+  try {
+    const current=await api("current",{});
+    if(current){tab(true);displaySession(current);update();}
+    else request("test");
+  } catch(e){put("error",readableError(e));show("error",true);}
+})();

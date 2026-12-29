@@ -1,0 +1,139 @@
+"""Read-only BTC spot data. Only a fixed GMO Coin public host is contacted."""
+import csv
+from datetime import date, datetime, timedelta
+from io import StringIO
+from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache
+import random
+from time import sleep, monotonic
+from .feed import public, FeedError
+from .model import Bar, JST, STEP, BARS, number
+
+
+def now():
+    return datetime.now(JST).replace(tzinfo=None)
+
+
+def day_bars(day):
+    try:
+        return _bars(day)
+    except FeedError:
+        raise
+    except (TypeError, KeyError, AttributeError, OSError, ValueError, OverflowError) as exc:
+        raise FeedError(f"GMO Coin · klines {day} · candle kosong atau format tidak valid.") from exc
+
+
+def _bars(day):
+    records = public("klines?symbol=BTC&interval=5min&date=" + day.strftime("%Y%m%d"))
+    if not isinstance(records, list) or not records:
+        raise ValueError(f"Data GMO Coin kosong untuk {day}.")
+    result = []
+    for item in records:
+        t = datetime.fromtimestamp(int(item["openTime"]) / 1000, JST)
+        result.append(Bar.parse(t, [item[k] for k in ("open", "high", "low", "close", "volume")]))
+    return result
+
+
+@lru_cache(maxsize=180)
+def archive(day):
+    # Only historic days, never cache the current partial exchange day.
+    sleep(.6)
+    return day_bars(day)
+
+
+def history(n, end):
+    if n not in (7, 30, 90) or end >= now().date() or end - timedelta(days=n-1) < date(2021,4,15):
+        raise ValueError("Pilih rentang yang berakhir paling lambat kemarin, mulai 15 April 2021.")
+    dates = [end - timedelta(days=i) for i in reversed(range(n))]
+    # The preceding JST calendar day is still updating until 06:00.
+    today = now()
+    def get_day(d):
+        if d == today.date()-timedelta(days=1) and today.hour < 6:
+            return day_bars(d)
+        return archive(d)
+    with ThreadPoolExecutor(3) as pool:
+        bars = [b for batch in pool.map(get_day, dates) for b in batch]
+    return bars, dates
+
+
+def status():
+    data = public("status")
+    if not isinstance(data, dict) or data.get("status") not in ("OPEN","PREOPEN","MAINTENANCE"):
+        raise FeedError("GMO Coin · status · format status pasar tidak dikenal.")
+    if data["status"] != "OPEN":
+        raise FeedError(f"GMO Coin · status · {data['status']}. Tunggu pasar dibuka.")
+    return "OPEN"
+
+
+def quotes():
+    status()
+    return ticker()
+
+
+def ticker():
+    rows = public("ticker?symbol=BTC")
+    try:
+        item = rows[0]
+        stamp = datetime.fromisoformat(item["timestamp"].replace("Z", "+00:00"))
+        if stamp.tzinfo is None:
+            raise ValueError
+        t = stamp.astimezone(JST).replace(tzinfo=None)
+        ask, bid = number(item["ask"]), number(item["bid"])
+        if item["symbol"] != "BTC" or not 0 < bid <= ask:
+            raise ValueError
+    except (TypeError, KeyError, ValueError, IndexError, AttributeError, OverflowError) as exc:
+        raise FeedError("GMO Coin · ticker · harga BTC kosong atau format tidak valid.") from exc
+    if not -3 <= (now()-t).total_seconds() <= 45:
+        raise FeedError("GMO Coin · ticker · data kedaluwarsa atau jam laptop berbeda. Sinkronkan waktu Windows.")
+    return ask, bid, t
+
+
+def diagnose():
+    day = (now() - timedelta(hours=6)).date() - timedelta(days=1)
+    def run(probe):
+        label, func = probe
+        start = monotonic()
+        try:
+            result = func()
+            return {"ok": True, "message": f"{label} · OK · {result} ({monotonic()-start:.1f} dtk)"}
+        except FeedError as exc:
+            return {"ok": False, "message": str(exc)}
+        except Exception:
+            return {"ok": False, "message": label+" · format data tidak dikenali."}
+    probes = [("status", status), ("ticker", lambda: "BTC/JPY " + ticker()[2].strftime("%H:%M:%S JST")),
+              ("klines",lambda: f"{len(day_bars(day))} candle untuk {day}")]
+    with ThreadPoolExecutor(3) as pool:
+        return list(pool.map(run, probes))
+
+
+def from_csv(data):
+    reader = csv.DictReader(StringIO(data.lstrip("\ufeff")))
+    if reader.fieldnames != ["time", "open", "high", "low", "close", "volume"]:
+        raise ValueError("Header CSV harus time,open,high,low,close,volume")
+    bars = []
+    for row in reader:
+        try:
+            t = datetime.fromisoformat(row["time"].replace("Z", "+00:00"))
+            b = Bar.parse(t, [row[k] for k in reader.fieldnames[1:]])
+            if b.time + STEP > now() or None in row:
+                raise ValueError
+            bars.append(b)
+        except (ValueError, TypeError, AttributeError) as exc:
+            raise ValueError(f"Periksa waktu dan OHLCV baris {reader.line_num}.") from exc
+    return bars
+
+
+def demo(hour):
+    """Seeded random walk, deliberately independent of any exchange prices."""
+    rng = random.Random(1337)
+    bars = []
+    price = 11_000_000
+    for i in range(30):
+        start = datetime(2025, 1, 1, hour) + timedelta(days=i)
+        for j in range(BARS):
+            close = round(price * (1 + rng.gauss(0, .0023)))
+            high = round(max(close, price) * (1 + rng.random() * .0015))
+            low = round(min(close, price) * (1 - rng.random() * .0015))
+            bars.append(Bar.parse(start + j * STEP, (price, high, low, close, rng.randint(1, 30))))
+            price = close
+    return bars
