@@ -2,3 +2,8 @@ __pycache__/
 .venv/
 .env*
 *.pyc
+/data/
+*.db
+*.db-journal
+*.db-shm
+*.db-wal

@@ -58,7 +58,8 @@ class FeedTests(TestCase):
         self.assertEqual(len(results),3)
         self.assertTrue(all(not r["ok"] and "DNS" in r["message"] for r in results))
 
-    def test_fail_after_start(self):
+    @patch.object(app.journal, "save", return_value=None)
+    def test_fail_after_start(self, save):
         with patch.object(app, "paper", None), patch.object(app,"owner",None):
             with patch.object(market, "quotes",return_value=(100,99,market.now())):
                 start=app.control("/start",dict(capital=5000,fee=.05,slip=.05))

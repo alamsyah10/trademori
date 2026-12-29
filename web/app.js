@@ -108,7 +108,7 @@ function displaySession(r){
   show("savepaper",!!t);
   if(t)$("savepaper").onclick=()=>save([t],"trademori-paper.csv");
   if(r.failure){
-    put("status",running?"Mencoba koneksi ulang…":"Sesi berhenti · data pasar tidak tersedia");
+    put("status",running?"Mencoba koneksi ulang…":r.unresolved?"Posisi belum terselesaikan":"Sesi berhenti · periksa pesan kesalahan");
     put("error",r.failure);show("error",true);
   }
   if(running)timer=setTimeout(()=>request("tick"),10000);

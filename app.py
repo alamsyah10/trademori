@@ -3,8 +3,10 @@ from datetime import date, timedelta
 from decimal import Decimal
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import logging
 import os
 import signal
+import sqlite3
 from pathlib import Path
 from secrets import token_urlsafe
 import threading
@@ -14,6 +16,7 @@ from trademori import backtest, market
 from trademori.model import Settings
 from trademori.feed import network_budget, FeedError
 from trademori.paper import Session
+from trademori.storage import Journal
 
 ROOT = Path(__file__).parent.resolve()
 WEB = ROOT / "web"
@@ -21,6 +24,8 @@ TOKEN = token_urlsafe(24)
 LOCK = threading.Lock()
 paper = None
 owner = None
+journal = Journal(ROOT / "data" / "trademori.db")
+STORAGE_ERROR = "Jurnal SQLite belum tersimpan. Periksa ruang disk dan izin folder data. Jangan restart dulu."
 
 
 def encode(x):
@@ -49,9 +54,28 @@ def history(data):
     return result
 
 
+def save_paper():
+    # Called under LOCK. Never run another tick with an unrecorded transition.
+    try:
+        journal.save(paper)
+    except sqlite3.Error:
+        logging.exception("Could not write paper journal")
+        if paper.active:
+            paper.finish(market.now(), STORAGE_ERROR, status="interrupted")
+        paper.failure = STORAGE_ERROR
+        return False
+    if paper.failure == STORAGE_ERROR:
+        paper.failure = None
+    return True
+
+
 def worker_step():
     with LOCK:
-        if not paper or not paper.active:
+        if not paper:
+            return
+        if not paper.active:
+            if paper.saved_events < len(paper.events):
+                save_paper()
             return
         try:
             with network_budget():
@@ -59,9 +83,9 @@ def worker_step():
         except FeedError as exc:
             paper.connection_error(market.now(), str(exc))
         except Exception:
-            import logging
             logging.exception("Paper worker failed")
-            paper.finish(market.now(), "Kesalahan internal worker")
+            paper.finish(market.now(), "Kesalahan internal worker", status="interrupted")
+        save_paper()
 
 
 def worker(stop):
@@ -77,7 +101,15 @@ def control(action, data):
         if action == "/start":
             if paper and (paper.active or paper.pos):
                 raise ValueError("Sesi masih aktif atau posisi belum terselesaikan. Periksa sesi sebelumnya.")
-            paper = Session(Settings.form(data), at)
+            if paper and not save_paper():
+                raise ValueError(STORAGE_ERROR)
+            candidate = Session(Settings.form(data), at)
+            try:
+                journal.save(candidate)
+            except sqlite3.Error as exc:
+                logging.exception("Could not start paper journal")
+                raise ValueError("Gagal memulai sesi. Periksa database SQLite.") from exc
+            paper = candidate
             owner = token_urlsafe(20)
         elif action == "/current":
             return dict(paper.report(), id=owner) if paper else None
@@ -85,9 +117,10 @@ def control(action, data):
             raise ValueError("Sesi tidak ditemukan. Mulai kembali.")
         if action == "/stop" and paper.active:
             if paper.pos and not paper.failure and 0 <= (at-paper.last).total_seconds() < 20:
-                paper.finish(at, "Stop manual (bid terakhir)", paper.last_bid)
+                paper.finish(at, "Stop manual (bid terakhir)", paper.last_bid, status="stopped")
             else:
-                paper.finish(at, "Dihentikan manual")
+                paper.finish(at, "Dihentikan manual", status="stopped")
+            save_paper()
         return dict(paper.report(), id=owner)
 
 
@@ -150,6 +183,12 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     import sys
+    if "--history" in sys.argv:
+        if not journal.path.exists():
+            sys.exit("Database belum tersedia. Jalankan server Trademori dahulu.")
+        for row in journal.recent():
+            print(json.dumps(row, ensure_ascii=True))
+        sys.exit(0)
     if "--check" in sys.argv:
         results = market.diagnose()
         for probe in results:
@@ -164,8 +203,9 @@ if __name__ == "__main__":
 
     signal.signal(signal.SIGTERM, terminate)
     with ThreadingHTTPServer((host, 8765), Handler) as srv:
+        journal.initialize(market.now())
         url = "http://127.0.0.1:8765/"
-        print(f"Trademori 0.1.3  {url}  |  Simulasi saja. Tekan Ctrl+C untuk berhenti.",flush=True)
+        print(f"Trademori 0.2.0  {url}  |  Simulasi saja. Tekan Ctrl+C untuk berhenti.",flush=True)
         if os.environ.get("TRADEMORI_NO_BROWSER") != "1" and host == "127.0.0.1":
             threading.Timer(.4, webbrowser.open, args=[url]).start()
         stop = threading.Event()

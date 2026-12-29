@@ -145,12 +145,14 @@ class Tests(unittest.TestCase):
         self.assertIsNotNone(r["position"])
         self.assertIsNone(r["trade"])
 
-    def test_poll_is_read_only(self):
+    @patch.object(app.journal, "save", return_value=None)
+    def test_poll_is_read_only(self, save):
         with patch.object(app, "paper", None), patch.object(app, "owner", None), patch.object(market, "quotes") as quote:
             r = app.control("/start", dict(capital=5000,fee=.05,slip=.05))
             self.assertEqual(app.control("/current", {})["id"], r["id"])
             app.control("/tick", dict(id=r["id"]))
             quote.assert_not_called()
+            save.assert_called_once()
 
     def test_retry_expiry(self):
         s = Session(CFG, T)
