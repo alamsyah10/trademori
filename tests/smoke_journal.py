@@ -17,6 +17,7 @@ def check(base="http://127.0.0.1:8765"):
     assert get("/journal.js").strip()
     token = re.search(r'<meta name="token" content="([^"]+)">', html)[1]
     assert 'id="strategy"' in html and 'id="strategyFilter"' in html
+    assert 'id="checkws"' in html and 'id="feedDetail"' in html
     choices = json.loads(get("/api/strategies", token))
     assert {s["name"] for s in choices} == {
         "opening_range_breakout", "ema_crossover", "rsi_reversion", "bollinger_bands"
