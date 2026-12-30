@@ -6,12 +6,13 @@ A lightweight, local-first algorithmic trading research platform for backtesting
 
 Trademori is a Python research lab for BTC/JPY spot trading. It uses public GMO Coin market data, requires no exchange account or API keys, and uses a pinned WebSocket client for its public spot order book subscription. The dashboard is currently in Indonesian.
 
-**Simulation only (v0.4.2). Trademori cannot place real orders.**
+**Simulation only (v0.5.0). Trademori cannot place real orders.**
 
 ## Features
 
 - [Four strategies](#strategy-selection) shared by historical and paper sessions.
 - Historical backtesting using public candles, local CSV files, or synthetic demo data.
+- [Side-by-side strategy comparison](docs/STRATEGY_COMPARISON.md) with common data coverage, cost stress, chronological halves and CSV export.
 - Live paper trading via a public WebSocket order book, with a backend worker independent of the browser.
 - Shared REST request pacing, rate-limit cooldown and in-memory candle caching.
 - Risk-based position sizing, modeled fees and slippage, stop loss and take profit.
@@ -135,7 +136,7 @@ before restarting. Pending changes can be lost on shutdown. See the
 
 Choose **Strategi** under **Pengaturan sesi** before running a backtest or
 starting a paper session. The result header identifies the settings used for
-that run. Editing the form only changes the next run. Each run uses one strategy.
+that run. Editing the form only changes the next run. A normal run uses one strategy.
 
 | Strategy | Default inputs | Signal at the close of a five-minute candle |
 | --- | --- | --- |
@@ -179,6 +180,22 @@ The catalog returns field labels, bounds, defaults and warm-up requirements.
 The server validates combinations. Unrecognized strategies or fields return
 HTTP 400. The chart and journal describe simulations only. The original
 90-day study below covers Breakout alone.
+
+## Compare strategies
+
+In **Uji historis**, set the data source, period, JST hour, initial capital, fee
+and slippage, then click **Bandingkan semua strategi**. All four strategies use
+their registered defaults and exactly the same eligible dates. This does not
+use the edited strategy fields, optimize parameters, change paper settings or
+write to SQLite. Market history is loaded once per comparison.
+
+The dashboard shows realized net P&L, return, trades, win rate, profit factor,
+expectancy, end-of-session drawdown, costs, rejected entries, no-signal sessions
+and double-slippage stress. Two chronological halves are also rerun independently
+with the same initial capital. The split is descriptive, not an out-of-sample
+test. Export the rows with **Unduh CSV**.
+
+[Methodology, metric definitions and API](docs/STRATEGY_COMPARISON.md).
 
 ## Initial research results
 
@@ -250,7 +267,7 @@ Signal functions and the strategy registry live in `trademori/strategy.py`. Indi
 
 ## Continuous integration
 
-GitHub Actions runs unit tests, Python and JavaScript syntax checks, a Docker build, an HTTP smoke test and a container recreation check with journal API verification on pull requests and pushes to main. Tests do not require exchange credentials or live market data.
+GitHub Actions runs unit tests, Python and JavaScript syntax checks, an offline comparison UI logic test, a Docker build, an HTTP smoke test and a container recreation check with journal API verification on pull requests and pushes to main. Tests do not require exchange credentials or live market data.
 
 ```sh
 docker compose exec -T trademori uv run --no-project python -m unittest discover -s tests -v
@@ -261,7 +278,7 @@ The second command is a manual live connectivity diagnostic, not a CI requiremen
 
 ## Roadmap
 
-Planned features include explicit unresolved-position review and recovery research, out-of-sample evaluation, and side-by-side performance comparisons.
+Planned features include explicit unresolved-position review and recovery research, out-of-sample evaluation, and reproducible experiment persistence with separately recorded validation samples.
 
 ## Before any live integration
 
