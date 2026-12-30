@@ -33,6 +33,7 @@
 </fieldset>
 <div class="risk"><div>Risiko terencana <b id="risk"></b></div><div>Stop / target harga <b>−0,8% / +1,6%</b></div><div>Batas transaksi <b>1 per sesi</b></div></div>
 <button class="primary" id="submit">Jalankan uji →</button>
+<button id="compareButton" type="button">Bandingkan semua strategi</button>
 <button class="stop" id="stop" type="button" hidden>Hentikan simulasi</button>
 <button id="check" type="button">Cek REST GMO Coin</button>
 <button id="checkws" type="button" hidden>Cek WebSocket (20 dtk)</button>
@@ -65,6 +66,25 @@
 <div class="scroll"><table><thead><tr><th>Tanggal</th><th>Masuk–keluar</th><th>BTC</th><th>Alasan</th><th>Hasil bersih</th></tr></thead><tbody id="entries"></tbody></table></div>
 <p class="fine" id="skips"></p></div>
 <p class="fine">¹ Penurunan terbesar dari puncak saldo akhir sesi. Risiko selama posisi terbuka bisa lebih besar. Demo hanya untuk menguji cara kerja aplikasi.</p>
+</div>
+<div id="compareResults" hidden>
+<div class="card hero">
+  <div class="flex"><span id="compareSource"></span><span id="compareRange"></span></div>
+  <p class="runLabel">Perbandingan strategi · parameter bawaan</p>
+  <div class="metric">Sesi dengan data lengkap untuk semua strategi</div>
+  <div class="line"><strong id="compareCoverage">—</strong></div>
+  <p id="compareGaps" class="fine"></p>
+  <p id="compareCosts" class="fine"></p>
+</div>
+<div class="card comparison">
+  <div class="flex"><h2>Performa setelah biaya</h2><button class="link" id="exportComparison" type="button">Unduh CSV ↓</button></div>
+  <div class="scroll" tabindex="0" aria-label="Tabel perbandingan strategi, dapat digeser">
+    <table><thead id="compareHead"></thead><tbody id="compareBody"></tbody></table>
+  </div>
+  <p id="compareSplit" class="fine"></p>
+  <p class="fine">Saldo setiap paruh dimulai ulang dari modal awal. Nilai — berarti tidak dapat dihitung. Pembanding tanpa transaksi: P&amp;L ¥0 (tanpa bunga).</p>
+  <p class="fine">Drawdown dihitung dari saldo akhir sesi, bukan seluruh pergerakan intrabar. Sampel ini tidak membuktikan profitabilitas masa depan; demo memakai data buatan.</p>
+</div>
 </div>
 <div id="paper" hidden>
 <div class="card hero"><div class="flex"><span>GMO COIN &nbsp; / &nbsp; DATA PUBLIK</span><span id="clock">JST</span></div>

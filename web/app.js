@@ -7,6 +7,7 @@ const yen = (n, signed=false) => (n<0 ? "−" : signed && n>0 ? "+" : "")+"¥"+f
 const pad = n => String(n).padStart(2,"0");
 let paper = false, running = false, busy = false, session = null, timer, journal = [];
 const strategies = new Map();
+let historicalView = null, comparisonRows = [];
 const strategyLabel = name => strategies.get(name)?.label ?? name;
 const strategyFields = (name, params) => (strategies.get(name)?.fields ?? [])
   .map(field => [field.label,params?.[field.key] ?? field.default]);
@@ -69,6 +70,7 @@ function update(){
   show("gmosettings",source==="gmo");
   $("parameters").disabled = busy || running;
   $("submit").disabled = busy;
+  show("compareButton",!paper && !running); $("compareButton").disabled=busy;
   show("check",!running); $("check").disabled=busy;
   show("checkws",paper && !running); $("checkws").disabled=busy;
   $("backtab").disabled = busy || running;
@@ -89,7 +91,8 @@ function tab(isPaper){
   show("archive",false);
   $("archivetab").setAttribute("aria-pressed",false);
   paper = isPaper;
-  show("history",!paper && $("balance").textContent!=="—"); show("paper",paper); show("backsettings",!paper); if(!running)show("error",false);
+  show("history",!paper && historicalView==="single");
+  show("compareResults",!paper && historicalView==="compare"); show("paper",paper); show("backsettings",!paper); if(!running)show("error",false);
   $("backtab").setAttribute("aria-pressed",!paper);
   $("papertab").setAttribute("aria-pressed",paper);
   put("title",paper?"Simulasi langsung":"Uji strategi");
@@ -102,7 +105,7 @@ $("setup").oninput = update;
 async function api(path,payload) {
   const response = await fetch("/"+path,{method:"POST",headers:{
     "Content-Type":"application/json","X-Session":document.querySelector('meta[name="token"]').content
-  }, body:JSON.stringify(payload),signal:AbortSignal.timeout(path==="test"?300000:35000)});
+  }, body:JSON.stringify(payload),signal:AbortSignal.timeout(["test","compare"].includes(path)?300000:35000)});
   const result = await response.json();
   if(!response.ok) throw Error(result.error || "Data tidak tersedia.");
   return result;
@@ -149,10 +152,81 @@ function render(r, params){
     (curve.length-r.skipped-rejected-trades.length)+" tanpa sinyal. Jam keluar menunjukkan awal candle 5 menit.");
 }
 $("export").onclick = ()=>save(journal,"trademori-historis.csv");
+function renderComparison(r){
+  const labels={gmo:"GMO COIN · HISTORIS",csv:"CSV LOKAL",demo:"DEMO · DATA SINTETIS"};
+  put("compareSource",labels[r.source]);
+  put("compareRange",r.start+" — "+r.end+" · "+pad(r.hour)+":00 JST");
+  put("compareCoverage",r.eligible+" / "+r.candidates);
+  const missing=r.excluded.filter(item=>item.reason==="session").length;
+  put("compareGaps",missing+" sesi tidak lengkap · "+(r.excluded.length-missing)+" pemanasan tidak lengkap · dikeluarkan dari semua strategi.");
+  put("compareCosts","Modal: "+yen(r.capital)+" · Fee "+fmt(r.fee_pct,3)+"% · Slippage "+fmt(r.slip_pct,3)+"% per sisi");
+  put("compareSplit",r.early_end
+    ? "Paruh awal hingga "+r.early_end+": "+r.early_days+" sesi valid. Paruh akhir: "+r.late_days+" sesi valid. Bukan uji out-of-sample."
+    : "Hanya satu tanggal; paruh awal tidak tersedia.");
+  const head=$("compareHead");
+  head.replaceChildren();
+  const header=head.insertRow();
+  function heading(label){
+    const el=document.createElement("th");
+    el.scope="col";el.textContent=label;header.append(el);return el;
+  }
+  heading("Metrik");
+  for(const row of r.rows){
+    const el=heading(strategyLabel(row.strategy));
+    const detail=document.createElement("small");
+    detail.textContent=strategyFields(row.strategy,row.params)
+      .map(([key,value])=>key+" "+fmt(Number(value))).join(" · ") || "Rentang 3 candle";
+    el.append(detail);
+  }
+  const numeric=n=>n==null?"—":fmt(n);
+  const pct=n=>n==null?"—":fmt(n)+"%";
+  const money=n=>n==null?"—":yen(n,true);
+  const metrics=[
+    ["P&L bersih",row=>row.net_pnl,money,true],
+    ["Return",row=>row.return_pct,pct,true],
+    ["Transaksi",row=>row.trades,numeric],
+    ["Menang / kalah / impas",row=>[row.wins,row.losses,row.flat].join(" / "),String],
+    ["Win rate",row=>row.win_rate,pct],
+    ["Profit factor",row=>row.profit_factor,numeric],
+    ["Rata-rata P&L / transaksi",row=>row.expectancy,money,true],
+    ["Drawdown",row=>row.drawdown,pct],
+    ["Total fee",row=>row.fees,n=>yen(n)],
+    ["Tanpa sinyal",row=>row.no_signal,numeric],
+    ["Ditolak biaya / risiko",row=>row.rejected,numeric],
+    ["P&L slippage 2×",row=>row.stress_net,money,true],
+    ["P&L paruh awal",row=>row.early?.net_pnl,money,true],
+    ["Transaksi paruh awal",row=>row.early?.trades,numeric],
+    ["P&L paruh akhir",row=>row.late?.net_pnl,money,true],
+    ["Transaksi paruh akhir",row=>row.late?.trades,numeric],
+  ];
+  const body=$("compareBody");
+  body.replaceChildren();
+  for(const [label,get,format,signed] of metrics){
+    const tr=body.insertRow();
+    const th=document.createElement("th");th.scope="row";th.textContent=label;tr.append(th);
+    for(const row of r.rows){
+      const value=get(row),td=tr.insertCell();td.textContent=format(value);
+      if(signed && value!=null && value!==0)td.className=value<0?"minus":"plus";
+    }
+  }
+  comparisonRows=r.rows.map(({early,late,params,...row})=>({
+    source:r.source,start:r.start,end:r.end,hour:r.hour,capital:r.capital,
+    fee_pct:r.fee_pct,slip_pct:r.slip_pct,candidates:r.candidates,eligible:r.eligible,
+    missing_session:missing,missing_warmup:r.excluded.length-missing,
+    ...row,params:JSON.stringify(params),early_end:r.early_end,early_days:r.early_days,late_days:r.late_days,
+    early_net:early?.net_pnl,early_trades:early?.trades,late_net:late?.net_pnl,late_trades:late?.trades,
+    eligible_dates:r.eligible_dates.join(";"),excluded_dates:r.excluded.map(item=>item.day+":"+item.reason).join(";")
+  }));
+}
+$("exportComparison").onclick=()=>save(comparisonRows,"trademori-strategy-comparison.csv");
 function save(journal,filename){
   if(!journal.length)return;
   const columns=Object.keys(journal[0]);
-  const table=[columns.join(","),...journal.map(t=>columns.map(k=>t[k]).join(","))].join("\r\n");
+  const cell=value=>{
+    const text=value==null?"":String(value);
+    return /[",\r\n]/.test(text)?'"'+text.replaceAll('"','""')+'"':text;
+  };
+  const table=[columns.map(cell).join(","),...journal.map(t=>columns.map(k=>cell(t[k])).join(","))].join("\r\n");
   const a=document.createElement("a");
   a.href=URL.createObjectURL(new Blob([table],{type:"text/csv"}));
   a.download=filename;a.click();
@@ -207,19 +281,25 @@ async function request(action){
   if(busy)return;
   clearTimeout(timer);show("error",false);
   show("diagnostic",false);
-  const params=settings();
+  const params=settings(), historical=["test","compare"].includes(action);
   busy=true; update();
   try{
-    if(action==="test"){
-      show("history",false);
+    if(historical){
+      historicalView=null;show("history",false);show("compareResults",false);
       show("loading",true);
       if(params.source==="csv"){
         const f=$("csv").files[0];
         if(!f||f.size>5000000)throw Error("Pilih satu file CSV hingga 5 MB.");
         params.csv=await f.text();
       }
-      render(await api(action,params),params);
-      show("history",true);
+      if(action==="compare"){
+        delete params.strategy;delete params.params;
+        renderComparison(await api(action,params));
+        historicalView="compare";show("compareResults",true);
+      }else{
+        render(await api(action,params),params);
+        historicalView="single";show("history",true);
+      }
     }else{
       displaySession(await api(action,{...params,id:session}));
     }
@@ -232,7 +312,7 @@ async function request(action){
       return;
     }
     running=false;
-    if(action==="test")show("history",false);
+    if(historical){historicalView=null;show("history",false);show("compareResults",false);}
     else {
       show("savepaper",false);show("paperStrategy",false);
       put("status","Sesi tidak aktif");
@@ -244,6 +324,14 @@ async function request(action){
   }finally{show("loading",false);busy=false;update();}
 }
 $("setup").onsubmit=e=>{e.preventDefault();if(!running)request(paper?"start":"test");};
+$("compareButton").onclick=()=>{
+  if(paper || running || busy)return;
+  // Compare uses default strategy params, not the currently edited fields.
+  for(const id of ["capital","fee","slip","hour","days","end"]){
+    if(!$(id).reportValidity())return;
+  }
+  request("compare");
+};
 $("stop").onclick=()=>request("stop");
 window.addEventListener("pagehide",()=>clearTimeout(timer));
 window.addEventListener("pageshow",e=>{if(e.persisted)location.reload();});

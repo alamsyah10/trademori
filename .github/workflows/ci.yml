@@ -37,6 +37,8 @@ jobs:
         run: |
           node --check web/app.js
           node --check web/journal.js
+      - name: Test comparison dashboard logic
+        run: node tests/test_comparison_ui.js
 
   docker:
     name: Docker smoke test
