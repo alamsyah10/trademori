@@ -6,7 +6,7 @@ import socket
 import ssl
 import app
 from trademori import market
-from trademori.feed import public, FeedError
+from trademori.feed import public, FeedError, RateLimiter
 
 def response(data=b'{"status":0,"data":{"status":"OPEN"}}'):
     return BytesIO(data)
@@ -15,6 +15,8 @@ class FeedTests(TestCase):
     def setUp(self):
         self.open = patch('trademori.feed.urlopen').start()
         patch('trademori.feed.sleep').start()
+        self.limiter = RateLimiter(interval=0)
+        patch('trademori.feed.REST', self.limiter).start()
         self.addCleanup(patch.stopall)
 
     def test_transient(self):
@@ -25,6 +27,7 @@ class FeedTests(TestCase):
     def test_http(self):
         for code in [403,429,503]:
             self.open.reset_mock()
+            self.limiter.success()
             self.open.side_effect=HTTPError("https://example.invalid",code,"error",{},None)
             with self.assertRaisesRegex(FeedError,f"status.*HTTP {code}"):
                 public("status")
@@ -72,3 +75,42 @@ class FeedTests(TestCase):
             self.assertIsNone(end["trade"])
             self.assertIn("Timeout",end["failure"])
             self.assertIn(start["notes"][-1],end["notes"])
+
+    def test_rate_limit_shared_between_endpoints(self):
+        self.open.return_value = response(b'{"status":1,"messages":[{"message_code":"ERR-5003"}]}')
+        with self.assertRaisesRegex(FeedError, "ERR-5003"):
+            public("status")
+        with self.assertRaisesRegex(FeedError, "cooldown|rate limit"):
+            public("ticker?symbol=BTC")
+        self.assertEqual(self.open.call_count, 1)
+        with patch("trademori.feed.monotonic", return_value=self.limiter.cooldown_until + 1):
+            self.open.return_value = response()
+            public("status")
+        self.assertEqual(self.limiter.strikes, 0)
+
+    def test_limiter_spacing_and_backoff(self):
+        gate = RateLimiter()
+        at = [100.0]
+        with patch("trademori.feed.monotonic", side_effect=lambda: at[0]), \
+                patch("trademori.feed.sleep", side_effect=lambda n: at.__setitem__(0, at[0]+n)), \
+                patch("trademori.feed.random.uniform", return_value=0):
+            with gate.request():
+                pass
+            with gate.request():
+                self.assertAlmostEqual(at[0], 101.1)
+                gate.limited()
+            self.assertAlmostEqual(gate.cooldown_until, 106.1)
+            with self.assertRaises(FeedError):
+                with gate.request():
+                    self.fail("Request escaped cooldown")
+            at[0] = 107
+            with gate.request():
+                gate.limited("30")
+            self.assertEqual(gate.cooldown_until, 137)
+
+    def test_http_429_honors_retry_after(self):
+        self.open.side_effect = HTTPError("https://example.invalid",429,"error",{"Retry-After":"90"},None)
+        with self.assertRaisesRegex(FeedError, "HTTP 429"):
+            public("status")
+        from time import monotonic
+        self.assertGreater(self.limiter.cooldown_until-monotonic(), 89)
