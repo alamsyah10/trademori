@@ -2,6 +2,7 @@
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
 
+from .indicators import ema, lower_band, rsi
 from .model import Bar, D, number
 
 DEFAULT = "opening_range_breakout"
@@ -44,12 +45,49 @@ class Definition:
     fields: tuple[Parameter, ...] = ()
 
 
+def ema_cross(bars, *, fast, slow):
+    prices = [bar.close for bar in bars]
+    before = prices[:-1]
+    return (ema(before, fast) <= ema(before, slow)
+            and ema(prices, fast) > ema(prices, slow))
+
+
+def rsi_recovery(bars, *, period, threshold):
+    prices = [bar.close for bar in bars]
+    return rsi(prices[:-1], period) <= threshold < rsi(prices, period)
+
+
+def bollinger_reentry(bars, *, period, deviation):
+    prices = [bar.close for bar in bars]
+    return (prices[-2] < lower_band(prices[:-1], period, deviation)
+            and prices[-1] >= lower_band(prices, period, deviation))
+
+
+WARMUP = 60
 REGISTRY = {
     DEFAULT: Definition(
         "Breakout 15 menit",
         "Harga penutupan menembus puncak tiga candle awal dengan volume di atas "
         "rata-rata tiga candle sebelumnya.",
         breakout,
+    ),
+    "ema_crossover": Definition(
+        "EMA Crossover",
+        "EMA cepat memotong EMA lambat dari bawah saat candle ditutup.",
+        ema_cross, WARMUP,
+        (Parameter("fast", "EMA cepat", 5, 2, 49), Parameter("slow", "EMA lambat", 10, 3, 50)),
+    ),
+    "rsi_reversion": Definition(
+        "RSI Mean Reversion",
+        "RSI Wilder naik dari atau di bawah ambang ke atas ambang saat candle ditutup.",
+        rsi_recovery, WARMUP,
+        (Parameter("period", "Periode RSI", 14, 2, 50), Parameter("threshold", "Ambang RSI", 30, 1, 49)),
+    ),
+    "bollinger_bands": Definition(
+        "Bollinger Bands",
+        "Harga penutupan kembali ke atau di atas pita bawah setelah ditutup di bawahnya.",
+        bollinger_reentry, WARMUP,
+        (Parameter("period", "Periode", 20, 5, 50), Parameter("deviation", "Deviasi", 2, 1, 4, "0.1")),
     ),
 }
 
@@ -90,6 +128,10 @@ def select(data):
     if not isinstance(raw, dict) or raw.keys() - {f.key for f in fields}:
         raise ValueError("Parameter tidak sesuai dengan strategi.")
     params = {f.key: f.parse(raw.get(f.key, f.default)) for f in fields}
+    if name == "ema_crossover" and params["fast"] >= params["slow"]:
+        raise ValueError("Periode EMA cepat harus lebih kecil dari EMA lambat.")
+    if name == "bollinger_bands" and params["deviation"] ** 2 >= params["period"] - 1:
+        raise ValueError("Perbesar periode atau turunkan deviasi agar pita bawah bisa ditembus.")
     return Strategy(name, tuple(params.items()))
 
 
