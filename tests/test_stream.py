@@ -170,6 +170,38 @@ class StreamTests(TestCase):
         self.assertEqual(feed.snapshot()["failures"], 0)
         self.assertEqual(feed.snapshot()["reconnects"], 0)
 
+    def test_reader_reconnects_only_after_book_silence(self):
+        feed = self.feed
+        test = self
+        close_states = []
+
+        class SilentSocket:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                # The quote is already invalidated before the close handshake.
+                close_states.append(feed.snapshot()["transport"])
+
+            def send(self, raw):
+                pass
+
+            def recv(self, timeout):
+                test.elapsed += 10
+                raise TimeoutError
+
+        # End the loop at the retry wait instead of sleeping; no live socket.
+        with patch.object(feed, "_connect", return_value=SilentSocket()), \
+             patch("trademori.stream._next_subscription", 0), \
+             patch.object(feed._stop, "wait", side_effect=lambda seconds: seconds > 1):
+            feed._run()
+        stats = feed.snapshot()
+        self.assertEqual(self.elapsed, 160)
+        self.assertEqual(close_states, ["reconnecting"])
+        self.assertEqual(stats["failures"], 1)
+        self.assertIn("60 detik", stats["last_error"])
+        self.assertEqual(stats["reconnects"], 0)
+
     def test_local_websocket_subscription_reconnect_and_stop(self):
         received = []
         allow_disconnect = Event()

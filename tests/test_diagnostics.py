@@ -5,6 +5,7 @@ from unittest.mock import patch
 from tempfile import TemporaryDirectory
 from pathlib import Path
 import json
+from http.client import HTTPConnection
 
 import app
 from trademori import market
@@ -122,3 +123,26 @@ class DiagnosticControlTests(TestCase):
                 app.check_websocket()
         self.assertFalse(app.diagnosing_ws)
         self.assertTrue(app.control("/start", self.cfg)["active"])
+
+    def test_websocket_diagnostic_http_requires_token_and_never_writes_journal(self):
+        server = self.enterContext(app.ThreadingHTTPServer(("127.0.0.1", 0), app.Handler))
+        thread = Thread(target=server.serve_forever, args=(.02,), daemon=True)
+        thread.start()
+        self.addCleanup(thread.join)
+        self.addCleanup(server.shutdown)
+
+        def check(token):
+            conn = HTTPConnection("127.0.0.1", server.server_port, timeout=3)
+            try:
+                conn.request("POST", "/check-ws", body="{}", headers={"X-Session":token})
+                response = conn.getresponse()
+                return response.status, json.loads(response.read())
+            finally:
+                conn.close()
+
+        with patch.object(app, "diagnose_orderbook", return_value={"ok": True, "message":"test"}) as probe:
+            self.assertEqual(check("")[0], 403)
+            probe.assert_not_called()
+            self.assertEqual(check(app.TOKEN), (200, [{"ok": True, "message":"test"}]))
+            probe.assert_called_once()
+        self.assertEqual(app.journal.recent(), [])

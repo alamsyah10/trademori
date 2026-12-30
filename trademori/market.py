@@ -113,7 +113,7 @@ def quotes():
     return ticker()
 
 
-def ticker():
+def ticker(*, require_fresh=True):
     rows = public("ticker?symbol=BTC")
     try:
         item = rows[0]
@@ -126,7 +126,8 @@ def ticker():
             raise ValueError
     except (TypeError, KeyError, ValueError, IndexError, AttributeError, OverflowError) as exc:
         raise FeedError("GMO Coin · ticker · harga BTC kosong atau format tidak valid.") from exc
-    if not -3 <= (now()-t).total_seconds() <= 45:
+    age = (now()-t).total_seconds()
+    if age < -3 or (require_fresh and age > 45):
         raise FeedError("GMO Coin · ticker · data kedaluwarsa atau jam laptop berbeda. Sinkronkan waktu Windows.")
     return ask, bid, t
 
@@ -143,7 +144,12 @@ def diagnose():
             return {"ok": False, "message": str(exc)}
         except Exception:
             return {"ok": False, "message": label+" · format data tidak dikenali."}
-    probes = [("status", status), ("ticker", lambda: "BTC/JPY " + ticker()[2].strftime("%H:%M:%S JST")),
+    def ticker_probe():
+        # REST ticker timestamp is the last execution, not the response time.
+        stamp = ticker(require_fresh=False)[2]
+        return ("BTC/JPY · transaksi terakhir " + stamp.strftime("%d/%m %H:%M:%S JST")
+                + f" ({max(0, (now()-stamp).total_seconds()):.0f} dtk lalu; bukan usia koneksi)")
+    probes = [("status", status), ("ticker", ticker_probe),
               ("klines",lambda: f"{len(day_bars(day))} candle untuk {day}")]
     with ThreadPoolExecutor(3) as pool:
         return list(pool.map(run, probes))

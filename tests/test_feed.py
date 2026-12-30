@@ -3,6 +3,7 @@ from unittest.mock import patch
 from io import BytesIO
 from urllib.error import HTTPError, URLError
 import socket
+from datetime import datetime
 import ssl
 import app
 from trademori import market
@@ -60,6 +61,20 @@ class FeedTests(TestCase):
         results=market.diagnose()
         self.assertEqual(len(results),3)
         self.assertTrue(all(not r["ok"] and "DNS" in r["message"] for r in results))
+
+    def test_rest_check_reports_trade_age_without_treating_it_as_socket_age(self):
+        now = datetime(2026, 1, 2, 20)
+        with patch.object(market, "now", return_value=now), \
+             patch.object(market, "public", return_value=[
+                 dict(symbol="BTC", bid="100", ask="101", timestamp="2026-01-02T10:55:00Z")]), \
+             patch.object(market, "status", return_value="OPEN"), \
+             patch.object(market, "day_bars", return_value=[1]):
+            results = market.diagnose()
+            self.assertTrue(all(r["ok"] for r in results))
+            self.assertIn("300 dtk lalu", results[1]["message"])
+            self.assertIn("bukan usia koneksi", results[1]["message"])
+            with self.assertRaises(FeedError):
+                market.ticker()
 
     @patch.object(app.journal, "save", return_value=None)
     def test_fail_after_start(self, save):
