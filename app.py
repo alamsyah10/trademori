@@ -21,6 +21,7 @@ from trademori.feed import network_budget, FeedError
 from trademori.paper import Session
 from trademori.storage import Journal
 from trademori.stream import OrderBookFeed
+from trademori.diagnostics import diagnose_orderbook
 from trademori.strategy import select, catalog
 
 ROOT = Path(__file__).parent.resolve()
@@ -29,6 +30,7 @@ TOKEN = token_urlsafe(24)
 LOCK = threading.Lock()
 paper = None
 owner = None
+diagnosing_ws = False
 journal = Journal(ROOT / "data" / "trademori.db")
 STORAGE_ERROR = "Jurnal SQLite belum tersimpan. Periksa ruang disk dan izin folder data. Jangan restart dulu."
 
@@ -126,6 +128,8 @@ def control(action, data):
     with LOCK:
         at = market.now()
         if action == "/start":
+            if diagnosing_ws:
+                raise ValueError("Tunggu pemeriksaan WebSocket selesai.")
             if paper and (paper.active or paper.pos):
                 raise ValueError("Sesi masih aktif atau posisi belum terselesaikan. Periksa sesi sebelumnya.")
             if paper and not save_paper():
@@ -146,6 +150,19 @@ def control(action, data):
             paper.stop_manual(at)
             save_paper()
         return dict(paper.report(), id=owner)
+
+
+def check_websocket():
+    global diagnosing_ws
+    with LOCK:
+        if diagnosing_ws or (paper and paper.active):
+            raise ValueError("Hentikan sesi aktif atau tunggu pemeriksaan WebSocket sebelumnya.")
+        diagnosing_ws = True
+    try:
+        return [diagnose_orderbook()]
+    finally:
+        with LOCK:
+            diagnosing_ws = False
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -233,6 +250,8 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("Format permintaan tidak valid.")
             if self.path == "/check":
                 result = market.diagnose()
+            elif self.path == "/check-ws":
+                result = check_websocket()
             elif self.path == "/test":
                 result = history(data)
             elif self.path in ("/start","/tick","/stop","/current"):
@@ -254,6 +273,10 @@ if __name__ == "__main__":
         for row in journal.recent():
             print(json.dumps(row, ensure_ascii=True))
         sys.exit(0)
+    if "--check-ws" in sys.argv:
+        result = diagnose_orderbook()
+        print(json.dumps(result, ensure_ascii=True))
+        sys.exit(0 if result["ok"] else 1)
     if "--check" in sys.argv:
         results = market.diagnose()
         for probe in results:
