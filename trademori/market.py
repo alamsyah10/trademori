@@ -41,10 +41,27 @@ def archive(day):
     return day_bars(day)
 
 
-def history(n, end):
+def exchange_day(at):
+    return (at - timedelta(hours=6)).date()
+
+
+def closed_window(book, start, count):
+    """Require consecutive, positive-volume bars at exact five-minute timestamps."""
+    bars = [book.get(start + i * STEP) for i in range(count)]
+    if any(b is None or b.volume <= 0 for b in bars):
+        return None
+    return bars
+
+
+def history(n, end, *, hour=20, warmup=0):
     if n not in (7, 30, 90) or end >= now().date() or end - timedelta(days=n-1) < date(2021,4,15):
         raise ValueError("Pilih rentang yang berakhir paling lambat kemarin, mulai 15 April 2021.")
     dates = [end - timedelta(days=i) for i in reversed(range(n))]
+    first = datetime.combine(dates[0], datetime.min.time()).replace(hour=hour)
+    earliest = exchange_day(first - warmup * STEP)
+    if earliest < date(2021, 4, 15):
+        raise ValueError("Data pemanasan berada sebelum 15 April 2021.")
+    fetch_dates = [earliest, *dates] if earliest < dates[0] else dates
     # The preceding JST calendar day is still updating until 06:00.
     today = now()
     def get_day(d):
@@ -52,7 +69,7 @@ def history(n, end):
             return day_bars(d)
         return archive(d)
     with ThreadPoolExecutor(3) as pool:
-        bars = [b for batch in pool.map(get_day, dates) for b in batch]
+        bars = [b for batch in pool.map(get_day, fetch_dates) for b in batch]
     return bars, dates
 
 
@@ -123,13 +140,27 @@ def from_csv(data):
     return bars
 
 
-def demo(hour):
+def _demo_prefix(start, price, count):
+    # Build backwards from the session open, independently of the session RNG.
+    rng = random.Random(start.toordinal())
+    prefix = []
+    for i in range(1, count + 1):
+        previous = round(price * (1 + rng.gauss(0, .0023)))
+        prefix.append(Bar.parse(start - STEP*i, (previous, max(previous, price),
+                                min(previous, price), price, rng.randint(1, 30))))
+        price = previous
+    return reversed(prefix)
+
+
+def demo(hour, warmup=0):
     """Seeded random walk, deliberately independent of any exchange prices."""
     rng = random.Random(1337)
     bars = []
     price = 11_000_000
     for i in range(30):
         start = datetime(2025, 1, 1, hour) + timedelta(days=i)
+        if warmup:
+            bars.extend(_demo_prefix(start, price, warmup))
         for j in range(BARS):
             close = round(price * (1 + rng.gauss(0, .0023)))
             high = round(max(close, price) * (1 + rng.random() * .0015))
