@@ -1,4 +1,5 @@
 """Run a loopback-only, paper-only dashboard with Python 3.11+."""
+from dataclasses import replace
 from datetime import date, timedelta
 from decimal import Decimal
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -19,6 +20,7 @@ from trademori.model import Settings
 from trademori.feed import network_budget, FeedError
 from trademori.paper import Session
 from trademori.storage import Journal
+from trademori.strategy import select, catalog
 
 ROOT = Path(__file__).parent.resolve()
 WEB = ROOT / "web"
@@ -36,23 +38,25 @@ def encode(x):
 
 def history(data):
     cfg = Settings.form(data)
+    strategy = select(data)
     hour = int(data["hour"])
     if not 6 <= hour <= 22:
         raise ValueError("Jam awal harus antara 06 dan 22 JST.")
     source = data["source"]
     days = None
     if source == "demo":
-        bars = market.demo(hour)
+        bars = market.demo(hour, strategy.warmup)
     elif source == "csv":
         bars = market.from_csv(data["csv"])
     elif source == "gmo":
         last = date.fromisoformat(data["end"]) if data.get("end") else market.now().date()-timedelta(days=1)
-        bars, days = market.history(int(data["days"]), last)
+        bars, days = market.history(int(data["days"]), last, hour=hour, warmup=strategy.warmup)
     else:
         raise ValueError("Sumber data tidak didukung.")
-    result = backtest.simulate(bars, hour, cfg, days)
-    stress = Settings(cfg.capital, cfg.step, cfg.fee, cfg.slip * 2)
-    result["stress"] = backtest.simulate(bars, hour, stress, days)["balance"] - cfg.capital
+    result = backtest.simulate(bars, hour, cfg, days, strategy=strategy)
+    result.update(strategy.describe())
+    stress = replace(cfg, slip=cfg.slip * 2)
+    result["stress"] = backtest.simulate(bars, hour, stress, days, strategy=strategy)["balance"] - cfg.capital
     return result
 
 
@@ -105,7 +109,7 @@ def control(action, data):
                 raise ValueError("Sesi masih aktif atau posisi belum terselesaikan. Periksa sesi sebelumnya.")
             if paper and not save_paper():
                 raise ValueError(STORAGE_ERROR)
-            candidate = Session(Settings.form(data), at)
+            candidate = Session(Settings.form(data), at, select(data))
             try:
                 journal.save(candidate)
             except sqlite3.Error as exc:
@@ -182,6 +186,10 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.local():
             return self.reply({}, code=403)
+        if self.path == "/api/strategies":
+            if self.headers.get("X-Session") != TOKEN:
+                return self.reply({"error": "Muat ulang halaman."}, code=403)
+            return self.reply(catalog())
         if self.path.startswith("/api/"):
             return self.journal_read()
         if self.path == "/healthz":

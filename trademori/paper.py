@@ -4,13 +4,15 @@ from dataclasses import asdict
 from uuid import uuid4
 
 from . import market
+from .feed import FeedError
 from .model import BARS, STEP
 from .execution import buy, sell
-from .strategy import breakout
+from .strategy import LAST_SIGNAL, Strategy
 
 
 class Session:
-    def __init__(self, cfg, at):
+    def __init__(self, cfg, at, strategy=Strategy()):
+        self.strategy = strategy
         self.cfg = cfg
         self.start = at.replace(minute=at.minute // 5 * 5, second=0, microsecond=0) + STEP
         self.end = self.start + BARS * STEP
@@ -59,11 +61,27 @@ class Session:
         if self.pos and self.last_bid:
             estimate = sell(self.pos, self.last_bid, "", self.last, self.cfg)["net"]
         notes = [f"{at:%H:%M:%S}  {msg}" for at, _, msg in reversed(self.events)]
-        return dict(active=self.active, notes=notes, bid=self.last_bid,
+        return dict(**self.strategy.describe(), config=asdict(self.cfg), active=self.active,
+                    notes=notes, bid=self.last_bid,
                     start=self.start.strftime("%H:%M"), end=self.end.strftime("%H:%M"),
                     updated=self.last.strftime("%H:%M:%S"), count=self.count,
                     position=asdict(self.pos) if self.pos else None, trade=self.trade,
                     estimate=estimate, failure=self.failure, unresolved=bool(self.pos and not self.active))
+
+    def _signal_window(self, elapsed):
+        first = self.start - self.strategy.warmup * STEP
+        cutoff = self.start + elapsed * STEP
+        day = market.exchange_day(first)
+        last = market.exchange_day(cutoff - STEP)
+        book = {}
+        while day <= last:
+            for bar in market.day_bars(day):
+                if first <= bar.time < cutoff:
+                    if bar.time in book:
+                        return None
+                    book[bar.time] = bar
+            day += timedelta(days=1)
+        return market.closed_window(book, first, self.strategy.warmup + elapsed)
 
     def tick(self):
         if not self.active:
@@ -74,20 +92,15 @@ class Session:
         # Fetch candles only for decisions, never replay a missed entry.
         elapsed = (at - self.start - timedelta(seconds=4)) // STEP
         bars = []
-        if not self.pos and self.count < elapsed <= 18:
+        if not self.pos and self.count < elapsed <= LAST_SIGNAL:
             if elapsed != self.count + 1:
                 return self.finish(at, "Candle terlewat", status="interrupted")
-            d = (self.start - timedelta(hours=6)).date()
-            last_day = (self.start + (elapsed-1)*STEP - timedelta(hours=6)).date()
-            items = market.day_bars(d)
-            if last_day != d:
-                items.extend(market.day_bars(last_day))
             cutoff = self.start + elapsed * STEP
-            bars = sorted((b for b in items if self.start <= b.time < cutoff), key=lambda b:b.time)
-            if len(bars) != elapsed or any(b.time != self.start+i*STEP or b.volume <= 0
-                                          for i,b in enumerate(bars)):
-                from .feed import FeedError
-                raise FeedError("Data candle belum lengkap")
+            bars = self._signal_window(elapsed)
+            if bars is None:
+                reason = ("Data pemanasan atau candle sesi tidak lengkap" if self.strategy.warmup
+                          else "Data candle belum lengkap")
+                raise FeedError(reason)
         ask, bid, stamp = market.quotes()
         at = market.now()
         if not 0 <= (at-self.last).total_seconds() <= (150 if self.failure and not self.pos else 45):
@@ -105,20 +118,21 @@ class Session:
                 return self.finish(at, "Target", bid)
             if at >= self.end:
                 return self.finish(at, "Akhir sesi", bid)
-        elif elapsed > 18:
+        elif elapsed > LAST_SIGNAL:
             return self.finish(at, "Batas waktu masuk, tanpa transaksi")
         elif bars:
             if stamp < cutoff or (at-cutoff).total_seconds() > 45:
                 return self.finish(at, "Kuotasi tidak sesuai dengan waktu sinyal", status="interrupted")
             self.count = elapsed
-            if breakout(bars):
+            n = self.strategy.warmup
+            if self.strategy.triggered(bars[:n], bars[n:]):
                 self.pos, reason = buy(at, ask, self.cfg.capital, self.cfg)
                 if not self.pos:
                     return self.finish(at, reason)
                 self.note(at, f"Beli simulasi {self.pos.units} BTC. Menunggu exit.", "entry")
-            elif elapsed == 18:
+            elif elapsed == LAST_SIGNAL:
                 return self.finish(at, "Tanpa sinyal")
             else:
                 self.note(at, f"Candle {elapsed} ditutup. " +
-                          ("Membentuk rentang awal." if elapsed <= 3 else "Belum ada sinyal."))
+                          ("Membentuk rentang awal." if not n and elapsed <= 3 else "Belum ada sinyal."))
         return self.report()
