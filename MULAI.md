@@ -1,13 +1,14 @@
-# Menjalankan Trademori 0.4.1 di Windows
+# Menjalankan Trademori 0.4.2 di Windows
 
-Sebelum memperbarui, hentikan simulasi lama dan unduh CSV. Sesi v0.1.x tidak bisa dipindahkan otomatis. Jika menjalankan Python lokal, tekan Ctrl+C di terminal lama. Gunakan folder proyek yang sama. Di halaman baru, pastikan terlihat **0.4.1**.
+Sebelum memperbarui, hentikan simulasi lama dan unduh CSV. Sesi v0.1.x tidak bisa dipindahkan otomatis. Jika menjalankan Python lokal, tekan Ctrl+C di terminal lama. Gunakan folder proyek yang sama. Di halaman baru, pastikan terlihat **0.4.2**.
 
 ## Jika data GMO Coin terputus
 
-- Sebelum memulai sesi, klik **Cek koneksi GMO Coin**. Tunggu hasil status pasar (status), harga terkini (ticker) dan contoh riwayat candle kemarin (klines). Ketiganya harus OK untuk pemeriksaan lengkap. Gunakan juga tombol ini setelah terjadi kesalahan.
-- Perintah alternatif untuk pemeriksaan tanpa membuka browser adalah `uv run --no-project --python 3.12 --with-requirements requirements.txt python app.py --check`.
-- Saat sesi berjalan, harga diambil dari satu koneksi WebSocket BTC/JPY. Perhatikan status **Terhubung**, usia ticker, dan jumlah reconnect pada dashboard. Tombol cek koneksi dan `--check` memeriksa REST, bukan WebSocket.
-- Untuk gangguan WebSocket, aplikasi menghubungkan ulang otomatis dengan jeda bertahap. Sebelum entry, sesi dapat menunggu hingga batas pemulihan 120 detik jika waktu sinyal belum lewat. Jika posisi sudah terbuka dan data terputus/kedaluwarsa, posisi ditandai `unresolved` tanpa harga jual buatan. Log sesi tersimpan di SQLite.
+- Sebelum memulai sesi, klik **Cek REST GMO Coin**. Hasilnya memeriksa status pasar, respons ticker (waktu transaksi terakhir, bukan usia koneksi), dan candle historis.
+- Pada **Simulasi langsung**, klik **Cek WebSocket (20 dtk)** saat tidak ada sesi aktif. Tunggu status transport, snapshot valid dan statistik reconnect. Pemeriksaan ini tidak menciptakan sesi virtual.
+- Alternatif PowerShell: `uv run --no-project --python 3.12 --with-requirements requirements.txt python app.py --check-ws`. Jika memakai Docker, gunakan `docker compose exec -T trademori python app.py --check-ws`. Jalankan CLI hanya saat simulasi dan diagnostik dashboard tidak aktif.
+- Harga berasal dari satu koneksi WebSocket **orderbooks** untuk BTC spot. Status **Terhubung** berarti socket aktif, sedangkan **Harga valid** berarti snapshot masih layak digunakan. Usia frame dan usia snapshot merupakan pengukuran yang berbeda. Timestamp berulang tidak memicu reconnect sendiri. Riwayat sesi menyimpan ringkasan feed saat sesi berakhir.
+- Untuk socket terputus atau tidak ada pesan order book selama 60 detik, aplikasi mencoba reconnect dengan jeda bertahap. Snapshot berusia lebih dari 15 detik tidak dapat digunakan untuk simulasi walaupun socket masih terhubung. Sebelum entry, sesi dapat menunggu hingga batas pemulihan 120 detik jika waktu sinyal belum lewat. Jika posisi sudah terbuka dan data terputus/kedaluwarsa, posisi ditandai `unresolved` tanpa harga jual buatan. Log sesi tersimpan di SQLite.
 - Bila **HTTP 429** atau **ERR-5003** muncul, ada pembatasan REST. Aplikasi menunda permintaan secara bersama dalam satu proses. Tunggu cooldown dan jangan menekan cek koneksi berulang-ulang atau menjalankan beberapa instance. Untuk **DNS** atau **Timeout**, periksa koneksi. Untuk **TLS**, periksa waktu Windows dan sertifikat tanpa mematikan verifikasi. Untuk **MAINTENANCE** atau **PREOPEN**, tunggu hingga pasar OPEN.
 - Jika pemeriksaan berhasil namun simulasi kembali terputus, gunakan pesan yang muncul saat gagal. Cek koneksi yang berhasil setelahnya tidak meniadakan gangguan sebelumnya.
 

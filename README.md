@@ -4,15 +4,15 @@
 
 A lightweight, local-first algorithmic trading research platform for backtesting, paper trading, and strategy evaluation.
 
-Trademori is a Python research lab for BTC/JPY spot trading. It uses public GMO Coin market data, requires no exchange account or API keys, and uses a pinned WebSocket client for its public ticker subscription. The dashboard is currently in Indonesian.
+Trademori is a Python research lab for BTC/JPY spot trading. It uses public GMO Coin market data, requires no exchange account or API keys, and uses a pinned WebSocket client for its public spot order book subscription. The dashboard is currently in Indonesian.
 
-**Simulation only (v0.4.1). Trademori cannot place real orders.**
+**Simulation only (v0.4.2). Trademori cannot place real orders.**
 
 ## Features
 
 - [Four strategies](#strategy-selection) shared by historical and paper sessions.
 - Historical backtesting using public candles, local CSV files, or synthetic demo data.
-- Live paper trading via a public WebSocket ticker, with a backend worker independent of the browser.
+- Live paper trading via a public WebSocket order book, with a backend worker independent of the browser.
 - Shared REST request pacing, rate-limit cooldown and in-memory candle caching.
 - Risk-based position sizing, modeled fees and slippage, stop loss and take profit.
 - Connection diagnostics, temporary pre-entry recovery, and unresolved-position handling.
@@ -71,7 +71,7 @@ flowchart TD
     PS --> Rules
     BT -->|Historical candles| Data["Market data"]
     PS -->|Closed candles and entry status| Data
-    PS -->|Bid and ask| WS["WebSocket ticker"]
+    PS -->|Bid and ask| WS["WebSocket order book"]
     Data --> REST["GMO Coin public REST"]
     WS --> GMO["GMO Coin public WebSocket"]
     PS -->|State changes| Journal["SQLite journal"]
@@ -87,8 +87,7 @@ for the records written at entry, exit and restart.
 See [Market feed design](docs/MARKET_FEED.md) for WebSocket lifecycle, REST
 request limits, freshness checks, and recovery behavior. The live dashboard
 reads the worker's in-memory state; each browser refresh does not call GMO Coin.
-The `--check` command remains a REST diagnostic. To check the WebSocket itself,
-start a paper session and observe the connection status.
+The `--check` command probes REST. Use `--check-ws` or the dashboard's **Cek WebSocket (20 dtk)** button for a separate, bounded order book diagnostic before starting a session. Transport and quote freshness are monitored independently.
 
 ## Paper journal
 
@@ -199,7 +198,24 @@ The initial strategy lost money after modeled costs. Nine sessions lacked comple
 
 ## Connection diagnostics
 
-Use **Cek koneksi GMO Coin** on the local dashboard or `python app.py --check` (exit code 0 on success). Three independent checks read market status, BTC/JPY quote freshness and a recent completed trading day. No credentials are required. Public requests have a 10-second socket timeout and one retry for transient transport errors. Paper updates run in a backend worker. Temporary feed errors before entry are retried for up to two minutes; missed or stale signals are never replayed. An interrupted open position is retained as unresolved, not fabricated as a completed trade.
+Use **Cek REST GMO Coin** (service status, ticker response and completed-day candles)
+or **Cek WebSocket (20 dtk)** in Simulasi langsung while no session is active.
+REST ticker's timestamp describes the last trade, not the socket or response age.
+The WebSocket diagnostic reports distinct accepted snapshots, repeated and rejected frames,
+transport state, quote freshness and reconnect/failure counts; it places no orders
+and creates no paper journal entry.
+
+```sh
+docker compose exec -T trademori python app.py --check
+docker compose exec -T trademori python app.py --check-ws
+```
+
+The CLI commands exit with code 0 on success. Do not run a separate CLI diagnostic
+while a session or dashboard WebSocket diagnostic is active: it is a different process.
+Public REST requests have a 10-second socket timeout and bounded retry.
+Paper updates run in a backend worker. Temporary data errors before entry are retried
+for up to two minutes, subject to signal timing. An interrupted open position stays
+unresolved; missing fills are never invented.
 
 ## Modes
 
@@ -213,7 +229,7 @@ time,open,high,low,close,volume
 2026-01-01 20:00,10000000,10020000,9995000,10015000,0.7
 ```
 
-Reopening the browser retrieves the current session while the worker is running. A manual stop uses a fresh WebSocket bid only when the feed is healthy and continuous since entry. An unresolved position blocks new sessions in the current process. Its journal entry remains unresolved after restart.
+Reopening the browser retrieves the current session while the worker is running. A manual stop uses a fresh WebSocket bid only when the feed is healthy and continuous since entry. Feed counters are frozen at session end and a compact summary is stored as a journal event. An unresolved position blocks new sessions in the current process. Its journal entry remains unresolved after restart.
 
 ## Experiment design
 

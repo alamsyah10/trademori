@@ -195,3 +195,15 @@ to distinguish individual parameter sets.
 - For example, results of +30, −10 and 0 yen plus a stopped session with
   no entry give four sessions, three closed trades, +20 yen, a 33.33% win
   rate and a profit factor of 3. The chart contains three exits.
+
+
+### Market feed summary (v0.4.2)
+
+When a paper session ends after its WebSocket feed has started, a
+`feed_summary` event records the cumulative frame, accepted snapshot, duplicate,
+rejection, reconnect, failure and quote gap counts, and the last known error
+if any. It precedes the terminal event, so the session's end reason and trade
+state retain their existing meaning. The dashboard freezes the final detailed
+feed status in memory. The compact summary is visible in **Lihat** even after a
+server restart. An abrupt process exit may prevent this summary from being saved.
+No schema migration is required.
