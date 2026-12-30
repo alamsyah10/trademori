@@ -32,12 +32,12 @@ th,td{padding:12px 6px;border-bottom:1px solid #e5ebe5}th{color:#6c7e71;font-wei
 @media(max-width:870px){.grid{grid-template-columns:265px minmax(0,1fr);gap:13px}.card{padding:17px}.stats{padding:14px 0}.stats div{padding-left:12px}.hero .flex{flex-wrap:wrap}.stats b{font-size:18px}.stats div{font-size:12px}}
 @media(max-width:730px){.grid{display:block}.right{display:none}.bar{flex-wrap:wrap;height:auto;padding:13px 0;gap:12px}nav{order:3;width:100%}nav button{flex:1;font-size:13px;padding:9px 3px}.head{margin:19px 0}.wrap{width:92%}h1{font-size:29px}.hero .flex{font-size:11px}.line strong{font-size:31px}.stats{grid-template-columns:1fr 1fr;gap:14px}.stats div:nth-child(3){border:0}.hero .chartlabel{font-size:10px}.link{font-size:12px}.journal h2{font-size:16px}.card{border-radius:14px}.risk{margin:13px 0}#chart{margin:8px 0}label{margin-top:11px}}
 
-#check{padding:11px 8px;width:100%;margin-top:10px;border-radius:11px;border:1px solid #b4cabb;color:#315f44;font-size:14px}
+#check,#checkws{padding:11px 8px;width:100%;margin-top:10px;border-radius:11px;border:1px solid #b4cabb;color:#315f44;font-size:14px}
 #diagnostic p{margin-top:8px;font-size:14px}
 
 /* Paper journal */
 #archive { margin-bottom: 48px }
-#filters { display:grid; grid-template-columns:1fr 1fr 1.3fr auto auto; align-items:end; gap:16px; padding:16px 22px }
+#filters { display:grid; grid-template-columns:1fr 1fr 1.2fr 1.2fr auto auto; align-items:end; gap:16px; padding:16px 22px }
 #filters label { margin:0; min-width:0 }
 #filters button, #filters input, #filters select { height:44px; min-width:0 }
 #filters .primary { padding:0 22px }
@@ -70,7 +70,7 @@ th,td{padding:12px 6px;border-bottom:1px solid #e5ebe5}th{color:#6c7e71;font-wei
   nav button { flex:1; padding:9px 3px }
   .overview { grid-template-columns:1fr; gap:0 }
   #filters { grid-template-columns:1fr 1fr; gap:12px; padding:16px }
-  #filters label:nth-child(3) { grid-column:1/-1 }
+  #filters select { text-overflow:ellipsis }
 }
 @media(max-width:600px) {
   #archive dl { font-size:13px }
@@ -92,3 +92,25 @@ th,td{padding:12px 6px;border-bottom:1px solid #e5ebe5}th{color:#6c7e71;font-wei
   #pnlChart { margin:12px 0 }
   #archive .hero .chartlabel { font-size:11px }
 }
+
+.strategyBox { background:#f1f6ed; padding:14px; border-radius:13px; margin-top:16px }
+.strategyBox > label { margin:0; color:#255636 }
+#strategy { font-weight:600 }
+#strategyFields label { margin-top:10px }
+#warmup { color:#506956; margin:10px 0 0; font-size:12px }
+.runLabel { color:#def1d2; font-size:14px; font-weight:600; margin-top:16px }
+.runLabel + .metric { margin-top:5px }
+@media(max-width:540px) {
+  #filters label:nth-child(3), #filters label:nth-child(4) { grid-column:1/-1 }
+}
+@media(min-width:731px) {
+  #setup { padding:18px }
+  #setup label { margin-top:11px }
+  #setup .strategyBox > label { margin:0 }
+  #setup input, #setup select { padding:8px 10px; margin-top:4px }
+  #setup .risk { margin:12px 0; padding-top:4px }
+  #setup .risk div { margin:6px 0 }
+}
+
+#feedStatus,#feedDetail{color:#d6e6db;font-size:12px;line-height:1.5}
+#feedDetail{margin-top:4px}

@@ -153,12 +153,28 @@ events. Reading never triggers restart recovery, a market poll or a trade.
 
 Use the dashboard's `X-Session` header on the same loopback host. The ID in
 the detail URL is the journal ID from the list. It cannot control a simulation.
-Both list and export accept optional `start`, `end` (YYYY-MM-DD) and `status`
+Both list and export accept optional `start`, `end` (YYYY-MM-DD), `status` and `strategy`
 filters. Bounds include both dates and apply to `created_at` in JST, even for
 a trade that closes after midnight. Only the list accepts `page`, starting
 at 1 with 20 rows per page. A page past the end returns the last page.
 An empty selection returns page 1 with no items. Invalid filters return 400,
 missing access returns 403 and unknown IDs return 404.
+
+### Strategy snapshots
+
+The v1 schema also supports v0.4.0. Each new paper session records a stable
+`strategy_name` and stores the validated indicator inputs under `params` in
+`strategy_config`. The existing fee, slippage, capital and risk fields remain at
+the top level. The integer `warmup` counts five-minute candles. Older Breakout
+rows remain readable with empty parameters and zero warm-up. No data rewrite
+is needed.
+
+See [available strategies and inputs](../README.md#strategy-selection).
+For example, `/api/sessions?strategy=ema_crossover&status=completed`
+limits both the table and metrics to completed EMA sessions. The same filters
+work on `/api/sessions.csv`. A strategy filter groups all parameter combinations
+for that strategy. Open session details or inspect the exported configuration
+to distinguish individual parameter sets.
 
 ### Metric definitions
 
@@ -179,3 +195,15 @@ missing access returns 403 and unknown IDs return 404.
 - For example, results of +30, −10 and 0 yen plus a stopped session with
   no entry give four sessions, three closed trades, +20 yen, a 33.33% win
   rate and a profit factor of 3. The chart contains three exits.
+
+
+### Market feed summary (v0.4.2)
+
+When a paper session ends after its WebSocket feed has started, a
+`feed_summary` event records the cumulative frame, accepted snapshot, duplicate,
+rejection, reconnect, failure and quote gap counts, and the last known error
+if any. It precedes the terminal event, so the session's end reason and trade
+state retain their existing meaning. The dashboard freezes the final detailed
+feed status in memory. The compact summary is visible in **Lihat** even after a
+server restart. An abrupt process exit may prevent this summary from being saved.
+No schema migration is required.

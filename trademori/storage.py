@@ -79,15 +79,16 @@ class Journal:
             net = session.trade["net"] if session.trade else 0
             balance = str(session.cfg.capital + net)
 
+        config = dict(asdict(session.cfg), params=session.strategy.params, warmup=session.strategy.warmup)
         with self._connect() as db:
             db.execute("""
                 INSERT INTO sessions(id, strategy_name, strategy_config, initial_balance,
                     created_at, window_start, window_end, status, ended_at, end_reason, final_balance)
-                VALUES (?, 'opening_range_breakout', ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(id) DO UPDATE SET status = excluded.status,
                     ended_at = excluded.ended_at, end_reason = excluded.end_reason,
                     final_balance = excluded.final_balance
-            """, (sid, json.dumps(asdict(session.cfg), default=str), str(session.cfg.capital),
+            """, (sid, session.strategy.name, json.dumps(config, default=str), str(session.cfg.capital),
                   timestamp(session.events[0][0]), timestamp(session.start), timestamp(session.end),
                   session.status, None if session.active else timestamp(end_time),
                   None if session.active else reason, balance))
@@ -127,7 +128,7 @@ class Journal:
         with self._connect(readonly=True) as db:
             rows = db.execute("""
                 SELECT s.id, s.created_at, s.status, s.initial_balance, s.final_balance,
-                       t.status AS trade_status, t.net_pnl, s.end_reason
+                       t.status AS trade_status, t.net_pnl, s.end_reason, s.strategy_name, s.strategy_config
                 FROM sessions s LEFT JOIN trades t ON t.session_id = s.id
                 ORDER BY s.rowid DESC LIMIT ?
             """, (limit,))

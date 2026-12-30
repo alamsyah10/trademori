@@ -8,14 +8,19 @@
 <header><div class="wrap bar">
 <div class="brand"><svg width="33" height="33" viewBox="0 0 34 34" aria-hidden="true"><rect width="34" height="34" rx="10" fill="#26382f"/><path d="M7 23V13m7 13V8m7 15V13m6 7V8" stroke="#c7f38b" stroke-width="3" stroke-linecap="round"/></svg>Trademori</div>
 <nav><button id="backtab" aria-pressed="true">Uji historis</button><button id="papertab" aria-pressed="false">Simulasi langsung</button><button id="archivetab" aria-pressed="false">Riwayat &amp; Analitik</button></nav>
-<span class="badge">● &nbsp; Simulasi saja · 0.3.0</span>
+<span class="badge">● &nbsp; Simulasi saja · 0.4.2</span>
 </div></header>
 <main class="wrap">
 <div class="head"><div><div class="eyebrow">BTC / JPY &nbsp; · &nbsp; SPOT &nbsp; / &nbsp; 5 MENIT</div>
-<h1 id="title">Uji strategi</h1></div><div class="right">Breakout 15 menit &nbsp; · &nbsp; Tanpa leverage</div></div>
+<h1 id="title">Uji strategi</h1></div><div class="right">Maks. 1 transaksi per sesi &nbsp; · &nbsp; Tanpa leverage</div></div>
 <div class="grid" id="workspace">
 <aside><form id="setup" class="card"><h2>Pengaturan sesi</h2>
 <fieldset id="parameters">
+<div class="strategyBox">
+  <label>Strategi<select id="strategy" required></select></label>
+  <div id="strategyFields" class="row"></div>
+  <p id="warmup" role="status"></p>
+</div>
 <div id="backsettings">
 <label>Data pasar<select id="source"><option value="demo">Demo sintetis · 30 hari</option><option value="gmo">GMO Coin · Historis</option><option value="csv">Impor CSV lokal</option></select></label>
 <div id="gmosettings" hidden><label>Periode<select id="days"><option value="7">7 hari</option><option value="30">30 hari</option><option value="90">90 hari</option></select></label><label>Hari terakhir (default kemarin)<input type="date" id="end"></label></div>
@@ -29,11 +34,12 @@
 <div class="risk"><div>Risiko terencana <b id="risk"></b></div><div>Stop / target harga <b>−0,8% / +1,6%</b></div><div>Batas transaksi <b>1 per sesi</b></div></div>
 <button class="primary" id="submit">Jalankan uji →</button>
 <button class="stop" id="stop" type="button" hidden>Hentikan simulasi</button>
-<button id="check" type="button">Cek koneksi GMO Coin</button>
+<button id="check" type="button">Cek REST GMO Coin</button>
+<button id="checkws" type="button" hidden>Cek WebSocket (20 dtk)</button>
 <p class="fine" id="caption"></p>
 </form>
 <details class="card"><summary>Aturan &amp; asumsi</summary>
-<p>Bot menunggu tiga candle 5 menit. Harga penutupan harus menembus puncak rentang awal dan volume harus melampaui rata-rata tiga candle sebelumnya.</p>
+<p id="rule"></p><p id="warmupHelp"></p>
 <p>Uji historis membeli pada pembukaan candle berikutnya. Simulasi langsung memakai ask saat sinyal diterima dan bid saat keluar. Slippage berlaku di kedua sisi.</p>
 <p>Ukuran dibulatkan turun ke 0,00001 BTC. Rencana rugi maksimal 0,5% dari saldo atau modal awal, mana yang lebih kecil. Lonjakan harga bisa memperbesar rugi.</p>
 <p>Biaya dibulatkan ke atas per sisi. Hasil sebelum pajak. Sesi 2 jam, tanpa entri setelah menit ke-90. Jika stop dan target tersentuh dalam satu candle, stop didahulukan.</p>
@@ -45,6 +51,7 @@
 <div id="history">
 <div class="card hero">
 <div class="flex"><span id="dataset"></span><span id="dates"></span></div>
+<p id="testStrategy" class="runLabel"></p>
 <div class="metric">Saldo akhir virtual</div>
 <div class="line"><strong id="balance">—</strong><b id="gain"></b></div>
 <svg id="chart" viewBox="0 0 690 200" role="img" aria-label="Saldo virtual setiap akhir sesi"></svg>
@@ -61,8 +68,9 @@
 </div>
 <div id="paper" hidden>
 <div class="card hero"><div class="flex"><span>GMO COIN &nbsp; / &nbsp; DATA PUBLIK</span><span id="clock">JST</span></div>
+<p id="paperStrategy" class="runLabel" hidden></p>
 <div class="metric">Harga bid · BTC/JPY</div><div class="line"><strong id="price">—</strong></div>
-<p id="status">Siap untuk simulasi</p><p id="window"></p></div>
+<p id="status">Siap untuk simulasi</p><p id="window"></p><p id="feedStatus" class="fine" role="status">WebSocket · Belum aktif</p><p id="feedDetail" class="fine"></p></div>
 <div class="card" id="position">Belum ada posisi virtual.</div>
 <div class="card"><div class="flex"><h2>Aktivitas sesi</h2><button class="link" id="savepaper" hidden>Unduh CSV ↓</button></div><div id="log"><p>Tekan Mulai untuk membaca harga. Tidak memerlukan akun atau API key.</p></div></div>
 <p class="fine">Worker Python berjalan selama program dan laptop aktif, meskipun tab ditutup. Gangguan data dapat menghentikan sesi demi keamanan. Tidak ada order sungguhan.</p>
@@ -80,6 +88,7 @@
     <option value="interrupted">Terputus</option>
     <option value="unresolved">Belum terselesaikan</option>
   </select></label>
+  <label>Strategi<select name="strategy" id="strategyFilter"><option value="">Semua strategi</option></select></label>
   <button class="primary" type="submit">Terapkan</button>
   <button class="link" type="reset">Atur ulang</button>
 </form>
@@ -87,7 +96,7 @@
 <div id="report" hidden>
   <div class="overview">
     <div class="card hero">
-      <div class="flex"><span>SIMULASI LANGSUNG</span><span id="period"></span></div>
+      <div class="flex"><span id="appliedStrategy">SIMULASI LANGSUNG</span><span id="period"></span></div>
       <h2 class="metric">P&amp;L bersih terealisasi</h2>
       <div class="line"><strong id="net">—</strong></div>
       <svg id="pnlChart" viewBox="0 0 690 200" role="img" aria-label="Akumulasi hasil bersih per transaksi tertutup dalam yen"></svg>

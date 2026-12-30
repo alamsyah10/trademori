@@ -1,4 +1,5 @@
 """Run a loopback-only, paper-only dashboard with Python 3.11+."""
+from dataclasses import replace
 from datetime import date, timedelta
 from decimal import Decimal
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -19,6 +20,9 @@ from trademori.model import Settings
 from trademori.feed import network_budget, FeedError
 from trademori.paper import Session
 from trademori.storage import Journal
+from trademori.stream import OrderBookFeed
+from trademori.diagnostics import diagnose_orderbook
+from trademori.strategy import select, catalog
 
 ROOT = Path(__file__).parent.resolve()
 WEB = ROOT / "web"
@@ -26,6 +30,7 @@ TOKEN = token_urlsafe(24)
 LOCK = threading.Lock()
 paper = None
 owner = None
+diagnosing_ws = False
 journal = Journal(ROOT / "data" / "trademori.db")
 STORAGE_ERROR = "Jurnal SQLite belum tersimpan. Periksa ruang disk dan izin folder data. Jangan restart dulu."
 
@@ -36,23 +41,25 @@ def encode(x):
 
 def history(data):
     cfg = Settings.form(data)
+    strategy = select(data)
     hour = int(data["hour"])
     if not 6 <= hour <= 22:
         raise ValueError("Jam awal harus antara 06 dan 22 JST.")
     source = data["source"]
     days = None
     if source == "demo":
-        bars = market.demo(hour)
+        bars = market.demo(hour, strategy.warmup)
     elif source == "csv":
         bars = market.from_csv(data["csv"])
     elif source == "gmo":
         last = date.fromisoformat(data["end"]) if data.get("end") else market.now().date()-timedelta(days=1)
-        bars, days = market.history(int(data["days"]), last)
+        bars, days = market.history(int(data["days"]), last, hour=hour, warmup=strategy.warmup)
     else:
         raise ValueError("Sumber data tidak didukung.")
-    result = backtest.simulate(bars, hour, cfg, days)
-    stress = Settings(cfg.capital, cfg.step, cfg.fee, cfg.slip * 2)
-    result["stress"] = backtest.simulate(bars, hour, stress, days)["balance"] - cfg.capital
+    result = backtest.simulate(bars, hour, cfg, days, strategy=strategy)
+    result.update(strategy.describe())
+    stress = replace(cfg, slip=cfg.slip * 2)
+    result["stress"] = backtest.simulate(bars, hour, stress, days, strategy=strategy)["balance"] - cfg.capital
     return result
 
 
@@ -71,9 +78,9 @@ def save_paper():
     return True
 
 
-def worker_step():
+def worker_step(stream=None, expected=None):
     with LOCK:
-        if not paper:
+        if not paper or (expected is not None and paper is not expected):
             return
         if not paper.active:
             if paper.saved_events < len(paper.events):
@@ -81,7 +88,7 @@ def worker_step():
             return
         try:
             with network_budget():
-                paper.tick()
+                paper.tick(stream)
         except FeedError as exc:
             paper.connection_error(market.now(), str(exc))
         except Exception:
@@ -91,9 +98,29 @@ def worker_step():
 
 
 def worker(stop):
-    while not stop.is_set():
-        worker_step()
-        stop.wait(10)
+    current, feed = None, None
+    try:
+        while not stop.is_set():
+            with LOCK:
+                candidate = paper if paper and paper.active else None
+            if candidate is not current:
+                if feed:
+                    feed.stop()
+                current = candidate
+                feed = OrderBookFeed() if candidate else None
+                if feed:
+                    feed.start()
+            if current is not None:
+                worker_step(feed, expected=current)
+            else:
+                # Retry unsaved terminal events; never tick a newly started session via REST.
+                with LOCK:
+                    if paper and not paper.active and paper.saved_events < len(paper.events):
+                        save_paper()
+            stop.wait(1)
+    finally:
+        if feed:
+            feed.stop()
 
 
 def control(action, data):
@@ -101,11 +128,13 @@ def control(action, data):
     with LOCK:
         at = market.now()
         if action == "/start":
+            if diagnosing_ws:
+                raise ValueError("Tunggu pemeriksaan WebSocket selesai.")
             if paper and (paper.active or paper.pos):
                 raise ValueError("Sesi masih aktif atau posisi belum terselesaikan. Periksa sesi sebelumnya.")
             if paper and not save_paper():
                 raise ValueError(STORAGE_ERROR)
-            candidate = Session(Settings.form(data), at)
+            candidate = Session(Settings.form(data), at, select(data))
             try:
                 journal.save(candidate)
             except sqlite3.Error as exc:
@@ -118,12 +147,22 @@ def control(action, data):
         elif not paper or owner != data.get("id"):
             raise ValueError("Sesi tidak ditemukan. Mulai kembali.")
         if action == "/stop" and paper.active:
-            if paper.pos and not paper.failure and 0 <= (at-paper.last).total_seconds() < 20:
-                paper.finish(at, "Stop manual (bid terakhir)", paper.last_bid, status="stopped")
-            else:
-                paper.finish(at, "Dihentikan manual", status="stopped")
+            paper.stop_manual(at)
             save_paper()
         return dict(paper.report(), id=owner)
+
+
+def check_websocket():
+    global diagnosing_ws
+    with LOCK:
+        if diagnosing_ws or (paper and paper.active):
+            raise ValueError("Hentikan sesi aktif atau tunggu pemeriksaan WebSocket sebelumnya.")
+        diagnosing_ws = True
+    try:
+        return [diagnose_orderbook()]
+    finally:
+        with LOCK:
+            diagnosing_ws = False
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -157,10 +196,10 @@ class Handler(BaseHTTPRequestHandler):
         if not (listing or export or match):
             return self.reply({"error": "Alamat tidak ditemukan."}, code=404)
         try:
-            pairs = parse_qsl(query, keep_blank_values=True, strict_parsing=True, max_num_fields=4)
+            pairs = parse_qsl(query, keep_blank_values=True, strict_parsing=True, max_num_fields=5)
             params = dict(pairs)
             page = params.pop("page", "1") if listing else "1"
-            if (len(pairs) != len(dict(pairs)) or params.keys() - {"start", "end", "status"}
+            if (len(pairs) != len(dict(pairs)) or params.keys() - {"start", "end", "status", "strategy"}
                     or (match and pairs) or not re.fullmatch("[1-9][0-9]{0,8}", page)):
                 raise ValueError("Parameter riwayat tidak valid.")
             with journal.snapshot() as db:
@@ -182,6 +221,10 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.local():
             return self.reply({}, code=403)
+        if self.path == "/api/strategies":
+            if self.headers.get("X-Session") != TOKEN:
+                return self.reply({"error": "Muat ulang halaman."}, code=403)
+            return self.reply(catalog())
         if self.path.startswith("/api/"):
             return self.journal_read()
         if self.path == "/healthz":
@@ -207,6 +250,8 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("Format permintaan tidak valid.")
             if self.path == "/check":
                 result = market.diagnose()
+            elif self.path == "/check-ws":
+                result = check_websocket()
             elif self.path == "/test":
                 result = history(data)
             elif self.path in ("/start","/tick","/stop","/current"):
@@ -228,6 +273,10 @@ if __name__ == "__main__":
         for row in journal.recent():
             print(json.dumps(row, ensure_ascii=True))
         sys.exit(0)
+    if "--check-ws" in sys.argv:
+        result = diagnose_orderbook()
+        print(json.dumps(result, ensure_ascii=True))
+        sys.exit(0 if result["ok"] else 1)
     if "--check" in sys.argv:
         results = market.diagnose()
         for probe in results:
@@ -244,7 +293,7 @@ if __name__ == "__main__":
     with ThreadingHTTPServer((host, 8765), Handler) as srv:
         journal.initialize(market.now())
         url = "http://127.0.0.1:8765/"
-        print(f"Trademori 0.3.0  {url}  |  Simulasi saja. Tekan Ctrl+C untuk berhenti.",flush=True)
+        print(f"Trademori 0.4.2  {url}  |  Simulasi saja. Tekan Ctrl+C untuk berhenti.",flush=True)
         if os.environ.get("TRADEMORI_NO_BROWSER") != "1" and host == "127.0.0.1":
             threading.Timer(.4, webbrowser.open, args=[url]).start()
         stop = threading.Event()

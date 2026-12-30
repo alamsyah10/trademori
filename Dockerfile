@@ -6,6 +6,8 @@ ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 UV_NO_CACHE=1 UV_PYTHON_DOWNLOA
 WORKDIR /app
 RUN useradd --create-home --uid 10001 trademori \
     && install -d -m 0700 -o 10001 /app/data
+COPY requirements.txt ./
+RUN uv pip install --system --no-cache -r requirements.txt
 COPY app.py ./
 COPY trademori ./trademori
 COPY web ./web

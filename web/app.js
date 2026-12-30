@@ -6,7 +6,59 @@ const fmt = (n, digits=2) => n.toLocaleString("id-ID", {maximumFractionDigits:di
 const yen = (n, signed=false) => (n<0 ? "−" : signed && n>0 ? "+" : "")+"¥"+fmt(Math.abs(n));
 const pad = n => String(n).padStart(2,"0");
 let paper = false, running = false, busy = false, session = null, timer, journal = [];
-const settings = () => Object.fromEntries(["capital","fee","slip","hour","source","days","end"].map(k=>[k,$(k).value]));
+const strategies = new Map();
+const strategyLabel = name => strategies.get(name)?.label ?? name;
+const strategyFields = (name, params) => (strategies.get(name)?.fields ?? [])
+  .map(field => [field.label,params?.[field.key] ?? field.default]);
+const summaryLabel = r => [strategyLabel(r.strategy),
+  ...strategyFields(r.strategy,r.params).map(([key,value])=>key+" "+fmt(Number(value)))].join(" · ");
+
+function settings(){
+  const values = Object.fromEntries(["capital","fee","slip","hour","source","days","end","strategy"]
+    .map(key=>[key,$(key).value]));
+  values.params = Object.fromEntries([...$("strategyFields").querySelectorAll("input")]
+    .map(input=>[input.name,input.value]));
+  return values;
+}
+
+function configureStrategy(values={}){
+  const spec = strategies.get($("strategy").value);
+  $("strategyFields").replaceChildren();
+  for(const field of spec.fields){
+    const label = document.createElement("label");
+    label.textContent = field.label;
+    const input = document.createElement("input");
+    Object.assign(input,{type:"number",name:field.key,min:field.minimum,max:field.maximum,
+      step:field.step,value:values[field.key] ?? field.default,required:true});
+    label.append(input);
+    $("strategyFields").append(label);
+  }
+  put("rule",spec.description);
+  put("warmup",spec.warmup ? spec.warmup+" candle sebelum sesi · "+spec.warmup*5/60+" jam" :
+      "Rentang awal · 3 candle dalam sesi");
+  put("warmupHelp",spec.warmup ?
+    "Indikator memakai "+spec.warmup+" candle sebelumnya. Untuk CSV, sertakan data pemanasan tanpa jeda." :
+    "Sinyal pertama dapat muncul saat candle keempat ditutup.");
+}
+
+async function initStrategies(){
+  const response = await fetch("/api/strategies",{
+    headers:{"X-Session":document.querySelector('meta[name="token"]').content},
+    signal:AbortSignal.timeout(15000)
+  });
+  if(!response.ok) throw Error("Strategi tidak dapat dimuat. Muat ulang halaman.");
+  for(const spec of await response.json()){
+    strategies.set(spec.name,spec);
+    $("strategy").add(new Option(spec.label,spec.name));
+    $("strategyFilter").add(new Option(spec.label,spec.name));
+  }
+  configureStrategy();
+}
+
+$("strategy").onchange = ()=>configureStrategy();
+function exportTrade(trade, result){
+  return {...trade,strategy:result.strategy,...result.params};
+}
 
 for (let i=6; i<=22; i++) {
   $("hour").add(new Option(pad(i)+":00 – "+pad(i+2)+":00", i, false, i===20));
@@ -18,6 +70,7 @@ function update(){
   $("parameters").disabled = busy || running;
   $("submit").disabled = busy;
   show("check",!running); $("check").disabled=busy;
+  show("checkws",paper && !running); $("checkws").disabled=busy;
   $("backtab").disabled = busy || running;
   $("papertab").disabled = busy && !running;
   $("archivetab").disabled = busy && !running;
@@ -27,7 +80,7 @@ function update(){
   $("stop").disabled = busy;
   put("risk",yen(Number($("capital").value)*.005));
   put("submit",busy?"Memproses…":paper?"Mulai simulasi →":"Jalankan uji →");
-  put("caption",paper?"Data internet · setiap 10 detik. Sesi dimulai pada batas 5 menit berikutnya.":
+  put("caption",paper?"Order book WebSocket · worker 1 detik. Sesi dimulai pada batas 5 menit berikutnya.":
     source==="gmo"?"Unduh data publik. Pengujian 90 hari bisa memakan waktu beberapa menit.":
     source==="demo"?"Data buatan, tanpa koneksi internet.":"CSV lokal · 5 menit · waktu JST. Format ada di README.");
 }
@@ -70,7 +123,8 @@ function chart(values, id="chart"){
 }
 function render(r, params){
   const {trades,curve,balance,start}=r;
-  journal=trades;
+  journal=trades.map(t=>exportTrade(t,r));
+  put("testStrategy",summaryLabel(r));
   put("dataset", {gmo:"GMO COIN · HISTORIS",csv:"CSV LOKAL",demo:"DEMO · DATA SINTETIS"}[params.source]);
   put("dates",curve[0].day+" — "+curve.at(-1).day+" · "+pad(params.hour)+":00 JST");
   put("balance",yen(balance));
@@ -90,7 +144,8 @@ function render(r, params){
   }
   $("export").disabled=!journal.length;
   const rejected=curve.filter(p=>p.reason.includes("biaya")||p.reason.includes("Lot")).length;
-  put("skips",curve.length+" sesi · "+r.skipped+" data tidak lengkap · "+rejected+" ditolak oleh batas biaya/risiko · "+
+  const gaps = r.missing_warmup ? " ("+r.missing_warmup+" karena pemanasan)" : "";
+  put("skips",curve.length+" sesi · "+r.skipped+" data tidak lengkap"+gaps+" · "+rejected+" ditolak oleh batas biaya/risiko · "+
     (curve.length-r.skipped-rejected-trades.length)+" tanpa sinyal. Jam keluar menunjukkan awal candle 5 menit.");
 }
 $("export").onclick = ()=>save(journal,"trademori-historis.csv");
@@ -104,7 +159,35 @@ function save(journal,filename){
   setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 };
 function displaySession(r){
+  if(session !== r.id){
+    $("strategy").value = r.strategy;
+    configureStrategy(r.params);
+    $("capital").value = r.config.capital;
+    for(const key of ["fee","slip"]) $(key).value = +(r.config[key]*100).toFixed(12);
+  }
   running=r.active; session=r.id;
+  const feed = r.feed;
+  const transports = {connecting:"Menghubungkan",connected:"Terhubung",
+                      reconnecting:"Menghubungkan ulang",idle:"Tidak aktif"};
+  const qualities = {fresh:"Harga valid",stale:"Harga kedaluwarsa",invalid:"Snapshot tidak valid",
+                     waiting:"Menunggu snapshot",unavailable:"Harga tidak tersedia"};
+  const transport = feed?.ended_transport ?? feed?.transport;
+  const quality = feed?.ended_quote_state ?? feed?.quote_state;
+  const last = feed?.ended_transport != null;
+  put("feedStatus",feed ? [last?"WebSocket · akhir sesi":"WebSocket order book",
+    transports[transport] ?? transport,qualities[quality] ?? quality,
+    "Reconnect "+feed.reconnects,"Gagal "+feed.failures].filter(v=>v!=null).join(" · ") : "Status feed tidak tersedia");
+  put("feedDetail",feed ? [
+    feed.frame_age==null?null:(last?"Usia frame saat berakhir ":"Usia frame ")+fmt(feed.frame_age,1)+" dtk",
+    feed.snapshot_age==null?null:"Usia snapshot "+fmt(feed.snapshot_age,1)+" dtk",
+    "Valid "+feed.accepted+"/"+feed.frames,
+    feed.duplicates?"Duplikat "+feed.duplicates:null,
+    feed.rejected?"Ditolak "+feed.rejected:null,
+    feed.retry_in!=null?"Reconnect dalam "+fmt(feed.retry_in,1)+" dtk":null,
+    quality!=="fresh"&&!last?feed.message:null,
+    last&&feed.last_error?feed.last_error:null].filter(v=>v!=null).join(" · ") : "");
+  put("paperStrategy",summaryLabel(r));
+  show("paperStrategy",true);
   put("price",r.bid?yen(r.bid):"—");put("clock",r.updated+" JST");
   put("status",running?(r.position?"Posisi virtual terbuka":"Menunggu sinyal · "+r.count+" candle selesai"):r.unresolved?"Posisi belum terselesaikan":"Sesi selesai");
   put("window",r.start+" – "+r.end+" JST");
@@ -113,12 +196,12 @@ function displaySession(r){
     : t ? t.reason+" · "+fmt(t.qty,5)+" BTC · Fee "+yen(t.fees)+" · Hasil bersih "+yen(t.net,true) : "Tidak ada posisi virtual.");
   $("log").replaceChildren(...r.notes.map(n=>{const el=document.createElement("p");el.textContent=n;return el;}));
   show("savepaper",!!t);
-  if(t)$("savepaper").onclick=()=>save([t],"trademori-paper.csv");
+  if(t)$("savepaper").onclick=()=>save([exportTrade(t,r)],"trademori-paper.csv");
   if(r.failure){
-    put("status",running?"Mencoba koneksi ulang…":r.unresolved?"Posisi belum terselesaikan":"Sesi berhenti · periksa pesan kesalahan");
+    put("status",running?(feed?.transport==="reconnecting"?"Mencoba koneksi ulang…":"Menunggu pemulihan data…"):r.unresolved?"Posisi belum terselesaikan":"Sesi berhenti · periksa pesan kesalahan");
     put("error",r.failure);show("error",true);
   }
-  if(running)timer=setTimeout(()=>request("tick"),10000);
+  if(running)timer=setTimeout(()=>request("tick"),3000);
 }
 async function request(action){
   if(busy)return;
@@ -143,6 +226,7 @@ async function request(action){
   }catch(e){
     if(action==="tick" && session){
       put("status","Dashboard terputus · mencoba kembali");
+      put("price","—");put("feedStatus","Status feed tidak tersedia");put("feedDetail","");
       put("error",readableError(e));show("error",true);
       timer=setTimeout(()=>request("tick"),10000);
       return;
@@ -150,8 +234,9 @@ async function request(action){
     running=false;
     if(action==="test")show("history",false);
     else {
-      show("savepaper",false);
+      show("savepaper",false);show("paperStrategy",false);
       put("status","Sesi tidak aktif");
+      put("feedStatus","WebSocket · Tidak aktif");put("feedDetail","");
       put("position","Tidak ada transaksi riil. Sesi gagal atau dibatalkan tanpa penutupan baru.");
       put("price","—"); put("window",""); put("clock","JST"); if(action==="start")$("log").replaceChildren();
     }
@@ -167,32 +252,48 @@ function readableError(e){
   if(e.name==="TypeError")return "Server lokal tidak merespons. Pastikan PowerShell masih menjalankan app.py.";
   return e.message;
 }
-$("check").onclick=async()=>{
+async function checkConnection(action, waiting){
   if(busy || running)return;
   busy=true;update();show("error",false);
   show("diagnostic",true);
-  put("diagnostic","Memeriksa status, harga BTC dan candle GMO Coin…");
+  put("diagnostic",waiting);
   try{
-    const rows=await api("check",{});
+    const rows=await api(action,{});
     const title=document.createElement("h2");
-    title.textContent=rows.every(item=>item.ok)?"Koneksi berhasil":"Ada pemeriksaan yang gagal";
+    title.textContent=rows.every(item=>item.ok)?"Pemeriksaan berhasil":"Ada pemeriksaan yang belum lulus";
     $("diagnostic").replaceChildren(title,...rows.map(item=>{
       const line=document.createElement("p");
       line.textContent=item.message;
       line.className=item.ok?"plus":"minus";
       return line;
     }));
+    if(action==="check-ws" && rows[0]?.feed){
+      const f=rows[0].feed;
+      const detail=document.createElement("p");
+      detail.textContent="Transport: "+f.transport+" · harga: "+f.quote_state+
+        " · usia frame: "+(f.frame_age==null?"—":fmt(f.frame_age,1)+" dtk")+
+        " · usia snapshot: "+(f.snapshot_age==null?"—":fmt(f.snapshot_age,1)+" dtk");
+      $("diagnostic").append(detail);
+    }
   }catch(e){
     put("diagnostic",readableError(e));
   }finally{busy=false;update();}
-};
+}
+$("check").onclick=()=>checkConnection("check","Memeriksa REST: status, harga BTC dan candle GMO Coin…");
+$("checkws").onclick=()=>checkConnection("check-ws","Mengamati satu koneksi WebSocket order book selama 20 detik…");
+
 busy=true;
 update();
 (async()=>{
   try {
+    await initStrategies();
     const current=await api("current",{});
     busy=false;
     if(current){tab(true);displaySession(current);update();}
     else request("test");
-  } catch(e){busy=false;update();put("error",readableError(e));show("error",true);}
+  } catch(e){
+    busy=!strategies.size; update();
+    if(busy) put("submit","Muat ulang halaman");
+    put("error",readableError(e));show("error",true);
+  }
 })();

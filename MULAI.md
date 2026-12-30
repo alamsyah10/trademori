@@ -1,22 +1,24 @@
-# Menjalankan Trademori 0.3.0 di Windows
+# Menjalankan Trademori 0.4.2 di Windows
 
-Sebelum memperbarui, hentikan simulasi lama dan unduh CSV. Sesi v0.1.x tidak bisa dipindahkan otomatis. Jika menjalankan Python lokal, tekan Ctrl+C di terminal lama. Gunakan folder proyek yang sama. Di halaman baru, pastikan terlihat **0.3.0**.
+Sebelum memperbarui, hentikan simulasi lama dan unduh CSV. Sesi v0.1.x tidak bisa dipindahkan otomatis. Jika menjalankan Python lokal, tekan Ctrl+C di terminal lama. Gunakan folder proyek yang sama. Di halaman baru, pastikan terlihat **0.4.2**.
 
 ## Jika data GMO Coin terputus
 
-- Sebelum memulai sesi, klik **Cek koneksi GMO Coin**. Tunggu hasil status pasar (status), harga terkini (ticker) dan contoh riwayat candle kemarin (klines). Ketiganya harus OK untuk pemeriksaan lengkap. Gunakan juga tombol ini setelah terjadi kesalahan.
-- Perintah alternatif untuk pemeriksaan tanpa membuka browser adalah `uv run --no-project --python 3.12 python app.py --check`.
-- Untuk gangguan sementara, aplikasi mencoba ulang satu kali. Jika koneksi tetap gagal atau harga tidak cukup baru, simulasi dihentikan dan tidak meneruskan posisi lama. Log sesi tersimpan di SQLite. Memuat ulang halaman akan mengambil sesi selama server yang sama masih berjalan. Catat pesan yang muncul di **Aktivitas sesi** sebelum memulai sesi baru.
-- Bila **HTTP 429** muncul, tutup sesi lain dan tunggu sebelum mencoba lagi. Untuk **DNS** atau **Timeout**, periksa koneksi. Untuk **TLS**, periksa waktu Windows dan sertifikat tanpa mematikan verifikasi. Untuk **MAINTENANCE** atau **PREOPEN**, tunggu hingga pasar OPEN.
+- Sebelum memulai sesi, klik **Cek REST GMO Coin**. Hasilnya memeriksa status pasar, respons ticker (waktu transaksi terakhir, bukan usia koneksi), dan candle historis.
+- Pada **Simulasi langsung**, klik **Cek WebSocket (20 dtk)** saat tidak ada sesi aktif. Tunggu status transport, snapshot valid dan statistik reconnect. Pemeriksaan ini tidak menciptakan sesi virtual.
+- Alternatif PowerShell: `uv run --no-project --python 3.12 --with-requirements requirements.txt python app.py --check-ws`. Jika memakai Docker, gunakan `docker compose exec -T trademori python app.py --check-ws`. Jalankan CLI hanya saat simulasi dan diagnostik dashboard tidak aktif.
+- Harga berasal dari satu koneksi WebSocket **orderbooks** untuk BTC spot. Status **Terhubung** berarti socket aktif, sedangkan **Harga valid** berarti snapshot masih layak digunakan. Usia frame dan usia snapshot merupakan pengukuran yang berbeda. Timestamp berulang tidak memicu reconnect sendiri. Riwayat sesi menyimpan ringkasan feed saat sesi berakhir.
+- Untuk socket terputus atau tidak ada pesan order book selama 60 detik, aplikasi mencoba reconnect dengan jeda bertahap. Snapshot berusia lebih dari 15 detik tidak dapat digunakan untuk simulasi walaupun socket masih terhubung. Sebelum entry, sesi dapat menunggu hingga batas pemulihan 120 detik jika waktu sinyal belum lewat. Jika posisi sudah terbuka dan data terputus/kedaluwarsa, posisi ditandai `unresolved` tanpa harga jual buatan. Log sesi tersimpan di SQLite.
+- Bila **HTTP 429** atau **ERR-5003** muncul, ada pembatasan REST. Aplikasi menunda permintaan secara bersama dalam satu proses. Tunggu cooldown dan jangan menekan cek koneksi berulang-ulang atau menjalankan beberapa instance. Untuk **DNS** atau **Timeout**, periksa koneksi. Untuk **TLS**, periksa waktu Windows dan sertifikat tanpa mematikan verifikasi. Untuk **MAINTENANCE** atau **PREOPEN**, tunggu hingga pasar OPEN.
 - Jika pemeriksaan berhasil namun simulasi kembali terputus, gunakan pesan yang muncul saat gagal. Cek koneksi yang berhasil setelahnya tidak meniadakan gangguan sebelumnya.
 
 ## Memulai
 
 1. Ekstrak ZIP. Buka folder yang berisi `app.py` di File Explorer, klik kanan, pilih **Open in Terminal**.
-2. Jalankan `uv run --no-project --python 3.12 python app.py`. Jika Python 3.11 atau lebih baru sudah tersedia, bisa juga pakai `py app.py`.
+2. Jalankan `uv run --no-project --python 3.12 --with-requirements requirements.txt python app.py`. uv akan menyiapkan dependency WebSocket dari requirements.txt.
 3. Buka http://127.0.0.1:8765/ jika browser tidak terbuka sendiri. Tampilan pertama berisi **data buatan**. Hasil pengujian pasar ada di [study/RESULTS.md](study/RESULTS.md).
 4. Gunakan **Uji historis** lalu pilih **GMO Coin · Historis** untuk harga riil. Untuk simulasi ke depan, buka **Simulasi langsung** dan tekan **Mulai simulasi**. Harga dari internet, saldo dan posisi sepenuhnya virtual.
-5. Untuk menguji sesi pukul 20.00, klik mulai sekitar pukul 19.59 JST. Sinyal paling cepat sekitar pukul 20.20. Tidak ada keharusan bertransaksi. Biarkan program Python dan laptop menyala. Jangan tutup layar atau aktifkan sleep selama uji.
+5. Untuk menguji sesi pukul 20.00, klik mulai sekitar pukul 19.59 JST. Untuk Breakout, sinyal paling cepat sekitar pukul 20.20. Tidak ada keharusan bertransaksi. Biarkan program Python dan laptop menyala. Jangan tutup layar atau aktifkan sleep selama uji.
 6. Klik **Hentikan simulasi** bila ingin keluar lebih awal. Unduh jurnal CSV bila ada transaksi. Tekan Ctrl+C di PowerShell untuk mematikan server.
 
 Tidak perlu membuka akun. Tidak ada kolom untuk kredensial. Jangan mengirim uang atau menempelkan API key. Aplikasi tidak mengirim order sungguhan. Jurnal simulasi langsung disimpan di SQLite. Hasil uji historis tetap perlu diekspor ke CSV.
@@ -27,11 +29,24 @@ Dokumentasi teknis dan format CSV tersedia di [README.md](README.md).
 
 Hentikan aplikasi lokal, lalu jalankan `docker compose up -d --build` di folder project. Buka http://127.0.0.1:8765/ secara manual. Gunakan `docker compose logs -f` untuk log dan `docker compose ps` untuk status. Hentikan sesi dan unduh CSV sebelum `docker compose down`. Laptop harus tetap menyala selama simulasi. Docker tidak menghilangkan gangguan koneksi GMO Coin.
 
+## Memilih strategi
+
+Di **Pengaturan sesi**, pilih **Strategi**. Coba dulu **Demo sintetis** untuk memeriksa alur tanpa jaringan. Setelah mengubah parameter, jalankan ulang uji. Nama dan parameter pada hasil menunjukkan pengaturan yang benar-benar dipakai.
+
+- **Breakout 15 menit** tetap menjadi pilihan awal. Sinyal pertama bisa muncul setelah empat candle ditutup.
+- **EMA Crossover** memakai periode cepat 5 dan lambat 10. Periode cepat harus lebih pendek.
+- **RSI Mean Reversion** memakai periode 14 dan ambang 30. Sinyal muncul saat RSI melewati ambang dari bawah.
+- **Bollinger Bands** memakai periode 20 dan deviasi 2. Sinyal muncul saat harga penutupan kembali mencapai pita bawah setelah berada di bawahnya.
+
+Tiga strategi indikator memakai 60 candle sebelum sesi. Untuk sesi 20.00–22.00 JST, siapkan CSV berisi 84 candle dari 15.00 sampai 21.55 JST. Semua candle harus berurutan dan volumenya positif. Demo dan GMO Coin mengambil data pemanasan otomatis. Tidak perlu menunggu lima jam setelah menekan **Mulai simulasi**.
+
+Pada simulasi langsung, indikator dapat memberi sinyal sejak penutupan candle pertama. Parameter dikunci selama sesi aktif. Untuk memeriksa koneksi, gunakan **Lihat** di riwayat. Hasil demo memakai harga buatan.
+
 ## Memeriksa riwayat simulasi
 
 Buka **Riwayat & Analitik** untuk melihat sesi simulasi langsung, termasuk yang sudah tersimpan sejak v0.2.0. Tidak perlu membuat database baru.
 
-1. Pilih rentang tanggal mulai sesi (JST) dan status. Klik **Terapkan** untuk memuat atau memperbarui hasil.
+1. Pilih rentang tanggal mulai sesi (JST), strategi, dan status. Klik **Terapkan** untuk memuat atau memperbarui hasil.
 2. Klik **Lihat** untuk memeriksa pengaturan, harga masuk dan keluar, serta urutan kejadian saat koneksi terganggu.
 3. Klik **Unduh CSV** untuk menyimpan seluruh hasil filter. Tabel menampilkan 20 sesi per halaman.
 4. Gunakan **Atur ulang** untuk menghapus filter. Saat simulasi berjalan, kembali ke **Simulasi langsung** untuk menghentikannya.
@@ -45,7 +60,7 @@ Untuk melihat riwayat melalui terminal, pilih satu perintah sesuai cara menjalan
 docker compose exec -T trademori python app.py --history | ConvertFrom-Json | Format-Table created_at,status,trade_status,net_pnl,final_balance
 
 # Python lokal
-uv run --no-project --python 3.12 python app.py --history | ConvertFrom-Json | Format-Table created_at,status,trade_status,net_pnl,final_balance
+uv run --no-project --python 3.12 --with-requirements requirements.txt python app.py --history | ConvertFrom-Json | Format-Table created_at,status,trade_status,net_pnl,final_balance
 ```
 
 Perintah menampilkan maksimal 20 sesi terbaru. Jika belum ada sesi, hasilnya kosong. Gunakan **Simulasi langsung** untuk membuat catatan pertama. Sesi yang dihentikan manual berstatus `stopped`. Sesi yang selesai normal berstatus `completed`.
