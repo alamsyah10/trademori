@@ -5,6 +5,8 @@ from decimal import Decimal
 from io import StringIO
 import json
 
+from .strategy import REGISTRY
+
 STATUSES = ("running", "completed", "stopped", "interrupted", "unresolved")
 PAGE_SIZE = 20
 SOURCE = " FROM sessions s LEFT JOIN trades t ON t.session_id = s.id "
@@ -15,7 +17,7 @@ COLUMNS = """
 """
 
 
-def filters(start="", end="", status=""):
+def filters(start="", end="", status="", strategy=""):
     clauses, args = [], []
     for day, op in ((start, ">="), (end, "<=")):
         if day:
@@ -33,6 +35,11 @@ def filters(start="", end="", status=""):
             raise ValueError("Status sesi tidak dikenal.")
         clauses.append("s.status = ?")
         args.append(status)
+    if strategy:
+        if strategy not in REGISTRY:
+            raise ValueError("Strategi tidak dikenal.")
+        clauses.append("s.strategy_name = ?")
+        args.append(strategy)
     return (" WHERE " + " AND ".join(clauses) if clauses else ""), args
 
 
@@ -96,7 +103,7 @@ def detail(db, session_id):
 def export_csv(db, **criteria):
     """Export every matching session, including those with no trade."""
     where, args = filters(**criteria)
-    rows = db.execute("SELECT " + COLUMNS + SOURCE + where +
+    rows = db.execute("SELECT " + COLUMNS + ", s.strategy_config" + SOURCE + where +
                       " ORDER BY s.created_at DESC, s.rowid DESC", args)
     output = StringIO(newline="")
     writer = csv.writer(output)

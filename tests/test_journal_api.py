@@ -85,3 +85,23 @@ class JournalApiTests(unittest.TestCase):
         with self.assertLogs(level="ERROR"):
             self.get(expected=503)
         self.assertFalse(self.journal.path.exists())
+
+    def test_strategy_filter_applies_to_page_stats_csv_and_cli(self):
+        with patch.multiple(app, paper=None, owner=None), patch.object(app.market, "now", return_value=self.at):
+            for name in ("opening_range_breakout", "ema_crossover"):
+                item = app.control("/start", dict(strategy=name, capital=5000, fee="0.05", slip="0.05",
+                                                  params={"fast": 4} if name == "ema_crossover" else {}))
+                app.control("/stop", item)
+        query = "?strategy=ema_crossover&start=2026-12-30&end=2026-12-30&status=stopped"
+        page = self.get(query + "&page=1")
+        self.assertEqual(page["stats"]["total"], 1)
+        row, = page["items"]
+        self.assertEqual(row["strategy_name"], "ema_crossover")
+        detail = self.get("/" + row["id"])
+        self.assertEqual(detail["strategy_config"]["params"], {"fast": 4, "slow": 10})
+        self.assertEqual(detail["strategy_config"]["warmup"], 60)
+        exported, = self.get(".csv" + query)
+        self.assertEqual(json.loads(exported["strategy_config"]), detail["strategy_config"])
+        self.assertEqual(self.journal.recent()[0]["strategy_name"], "ema_crossover")
+        self.get("?strategy=invalid", 400)
+        self.get(".csv?strategy=invalid", 400)

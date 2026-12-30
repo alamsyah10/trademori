@@ -161,10 +161,10 @@ class Handler(BaseHTTPRequestHandler):
         if not (listing or export or match):
             return self.reply({"error": "Alamat tidak ditemukan."}, code=404)
         try:
-            pairs = parse_qsl(query, keep_blank_values=True, strict_parsing=True, max_num_fields=4)
+            pairs = parse_qsl(query, keep_blank_values=True, strict_parsing=True, max_num_fields=5)
             params = dict(pairs)
             page = params.pop("page", "1") if listing else "1"
-            if (len(pairs) != len(dict(pairs)) or params.keys() - {"start", "end", "status"}
+            if (len(pairs) != len(dict(pairs)) or params.keys() - {"start", "end", "status", "strategy"}
                     or (match and pairs) or not re.fullmatch("[1-9][0-9]{0,8}", page)):
                 raise ValueError("Parameter riwayat tidak valid.")
             with journal.snapshot() as db:

@@ -128,7 +128,7 @@ class Journal:
         with self._connect(readonly=True) as db:
             rows = db.execute("""
                 SELECT s.id, s.created_at, s.status, s.initial_balance, s.final_balance,
-                       t.status AS trade_status, t.net_pnl, s.end_reason
+                       t.status AS trade_status, t.net_pnl, s.end_reason, s.strategy_name, s.strategy_config
                 FROM sessions s LEFT JOIN trades t ON t.session_id = s.id
                 ORDER BY s.rowid DESC LIMIT ?
             """, (limit,))
