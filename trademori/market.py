@@ -5,8 +5,9 @@ from io import StringIO
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 import random
-from time import sleep, monotonic
-from .feed import public, FeedError
+from threading import Lock
+from time import monotonic
+from .feed import public, FeedError, deadline
 from .model import Bar, JST, STEP, BARS, number
 
 
@@ -34,15 +35,40 @@ def _bars(day):
     return result
 
 
-@lru_cache(maxsize=180)
-def archive(day):
-    # Only historic days, never cache the current partial exchange day.
-    sleep(.6)
-    return day_bars(day)
-
-
 def exchange_day(at):
     return (at - timedelta(hours=6)).date()
+
+
+_cache_lock = Lock()
+_recent = None
+
+
+@lru_cache(maxsize=180)
+def _archive(day):
+    return tuple(day_bars(day))
+
+
+def archive(day):
+    return cached_day(day)
+
+
+def cached_day(day):
+    """Coalesce concurrent reads; cache finalized days and briefly share live candles."""
+    global _recent
+    limit = deadline.get()
+    if not _cache_lock.acquire(timeout=30 if limit is None else max(0, limit-monotonic())):
+        raise FeedError("Klines · waktu antrean cache habis.")
+    try:
+        # Allow a minute at the 06:00 JST exchange-day rollover for final publication.
+        if day < exchange_day(now() - timedelta(minutes=1)):
+            return _archive(day)
+        if _recent and _recent[0] == day and monotonic() - _recent[1] < 2:
+            return _recent[2]
+        bars = tuple(day_bars(day))
+        _recent = (day, monotonic(), bars)
+        return bars
+    finally:
+        _cache_lock.release()
 
 
 def closed_window(book, start, count):
@@ -66,7 +92,7 @@ def history(n, end, *, hour=20, warmup=0):
     today = now()
     def get_day(d):
         if d == today.date()-timedelta(days=1) and today.hour < 6:
-            return day_bars(d)
+            return cached_day(d)
         return archive(d)
     with ThreadPoolExecutor(3) as pool:
         bars = [b for batch in pool.map(get_day, fetch_dates) for b in batch]
