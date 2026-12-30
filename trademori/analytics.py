@@ -1,6 +1,8 @@
 """Read-only views over the paper journal. Dates are session start dates in JST."""
+import csv
 from datetime import date
 from decimal import Decimal
+from io import StringIO
 import json
 
 STATUSES = ("running", "completed", "stopped", "interrupted", "unresolved")
@@ -89,3 +91,23 @@ def detail(db, session_id):
     result["trade"] = dict(trade) if trade else None
     result["events"] = [dict(row) for row in events]
     return result
+
+
+def export_csv(db, **criteria):
+    """Export every matching session, including those with no trade."""
+    where, args = filters(**criteria)
+    rows = db.execute("SELECT " + COLUMNS + SOURCE + where +
+                      " ORDER BY s.created_at DESC, s.rowid DESC", args)
+    output = StringIO(newline="")
+    writer = csv.writer(output)
+    names = [col[0] for col in rows.description]
+    writer.writerow(names)
+    for row in rows:
+        values = list(row)
+        for i, name in enumerate(names):
+            if name in ("end_reason", "exit_reason", "strategy_name"):
+                value = values[i]
+                if value and value.lstrip().startswith(("=", "+", "-", "@")):
+                    values[i] = "'" + value
+        writer.writerow(values)
+    return output.getvalue().encode("utf-8-sig")

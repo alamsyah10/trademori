@@ -5,14 +5,16 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import logging
 import os
+import re
 import signal
 import sqlite3
 from pathlib import Path
 from secrets import token_urlsafe
 import threading
+from urllib.parse import parse_qsl
 import webbrowser
 
-from trademori import backtest, market
+from trademori import analytics, backtest, market
 from trademori.model import Settings
 from trademori.feed import network_budget, FeedError
 from trademori.paper import Session
@@ -134,6 +136,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header("Content-Type", mime+"; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
+        if mime == "text/csv":
+            self.send_header("Content-Disposition", 'attachment; filename="trademori-sessions.csv"')
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'")
@@ -143,9 +147,43 @@ class Handler(BaseHTTPRequestHandler):
     def local(self):
         return self.headers.get("Host") == "127.0.0.1:%d" % self.server.server_port
 
+    def journal_read(self):
+        if self.headers.get("X-Session") != TOKEN:
+            return self.reply({"error": "Muat ulang halaman."}, code=403)
+        route, _, query = self.path.partition("?")
+        listing = route == "/api/sessions"
+        export = route == "/api/sessions.csv"
+        match = re.fullmatch(r"/api/sessions/([0-9a-f]{32})", route)
+        if not (listing or export or match):
+            return self.reply({"error": "Alamat tidak ditemukan."}, code=404)
+        try:
+            pairs = parse_qsl(query, keep_blank_values=True, strict_parsing=True, max_num_fields=4)
+            params = dict(pairs)
+            page = params.pop("page", "1") if listing else "1"
+            if (len(pairs) != len(dict(pairs)) or params.keys() - {"start", "end", "status"}
+                    or (match and pairs) or not re.fullmatch("[1-9][0-9]{0,8}", page)):
+                raise ValueError("Parameter riwayat tidak valid.")
+            with journal.snapshot() as db:
+                if listing:
+                    result = analytics.sessions(db, page=int(page), **params)
+                elif export:
+                    result = analytics.export_csv(db, **params)
+                else:
+                    result = analytics.detail(db, match[1])
+        except ValueError as exc:
+            return self.reply({"error": str(exc)}, code=400)
+        except sqlite3.Error:
+            logging.exception("Could not read paper journal")
+            return self.reply({"error": "Jurnal tidak dapat dibaca. Coba lagi."}, code=503)
+        if result is None:
+            return self.reply({"error": "Sesi tidak ditemukan."}, code=404)
+        self.reply(result, "text/csv" if export else "application/json")
+
     def do_GET(self):
         if not self.local():
             return self.reply({}, code=403)
+        if self.path.startswith("/api/"):
+            return self.journal_read()
         if self.path == "/healthz":
             return self.reply({"status": "ok"})
         files = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),

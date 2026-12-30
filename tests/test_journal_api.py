@@ -1,0 +1,87 @@
+"""Offline HTTP tests against a real, ephemeral loopback server."""
+import csv
+from datetime import datetime
+from http.client import HTTPConnection
+from io import StringIO
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from threading import Thread
+import unittest
+from unittest.mock import patch
+
+import app
+from trademori.model import Settings
+from trademori.paper import Session
+from trademori.storage import Journal
+
+
+class JournalApiTests(unittest.TestCase):
+    def setUp(self):
+        folder = self.enterContext(TemporaryDirectory())
+        self.journal = Journal(Path(folder) / "journal.db")
+        self.at = datetime(2026, 12, 30)
+        self.journal.initialize(self.at)
+        self.enterContext(patch.object(app, "journal", self.journal))
+        self.server = self.enterContext(app.ThreadingHTTPServer(("127.0.0.1", 0), app.Handler))
+        worker = Thread(target=self.server.serve_forever, args=(0.02,), daemon=True)
+        worker.start()
+        self.addCleanup(worker.join)
+        self.addCleanup(self.server.shutdown)
+
+    def get(self, path="", expected=200, **headers):
+        conn = HTTPConnection("127.0.0.1", self.server.server_port, timeout=4)
+        try:
+            conn.request("GET", "/api/sessions" + path, headers={"X-Session": app.TOKEN, **headers})
+            response = conn.getresponse()
+            body = response.read()
+            self.assertEqual(response.status, expected, body)
+            self.assertEqual(response.getheader("Cache-Control"), "no-store")
+            if response.getheader("Content-Type").startswith("text/csv"):
+                return list(csv.DictReader(StringIO(body.decode("utf-8-sig"))))
+            return json.loads(body)
+        finally:
+            conn.close()
+
+    def test_same_host_and_token_required(self):
+        self.get(expected=403, Host="example.org")
+        for path in ("", ".csv", "/" + "a" * 32):
+            self.get(path, 403, **{"X-Session": ""})
+
+    def test_invalid_requests(self):
+        for path in ("?page=0", "?page=2&page=1", "?status=unknown", "?other=a",
+                     "?start=2026-11-31", ".csv?page=2", "?end=2026-01-02&start=2026-03-04"):
+            self.get(path, 400)
+        self.get("/invalid", 404)
+        self.get("/" + "0" * 32, 404)
+
+    def test_list_and_details_never_interrupt_worker(self):
+        session = Session(Settings(), self.at)
+        self.journal.save(session)
+        row, = self.get("?status=running")["items"]
+        self.assertEqual(row["id"], session.journal_id)
+        detail = self.get("/" + row["id"])
+        self.assertEqual(detail["events"][0]["event_type"], "start")
+        self.assertIsNone(detail["trade"])
+        self.assertEqual(self.journal.recent()[0]["status"], "running")
+
+    def test_csv_includes_all_filtered_pages_and_quotes_text(self):
+        for i in range(21):
+            session = Session(Settings(), self.at)
+            session.finish(self.at, 'Baris, "satu"\nlanjut' if i else "=1+1", status="stopped")
+            self.journal.save(session)
+        self.journal.save(Session(Settings(), self.at))
+        page = self.get("?page=2&status=stopped")
+        self.assertEqual(len(page["items"]), 1)
+        self.assertEqual(page["stats"]["total"], 21)
+        rows = self.get(".csv?status=stopped")
+        self.assertEqual(len(rows), 21)
+        self.assertEqual(rows[0]["net_pnl"], "")
+        self.assertEqual(rows[0]["end_reason"], 'Baris, "satu"\nlanjut')
+        self.assertEqual(rows[-1]["end_reason"], "'=1+1")
+
+    def test_missing_database_does_not_create_one(self):
+        self.journal.path.unlink()
+        with self.assertLogs(level="ERROR"):
+            self.get(expected=503)
+        self.assertFalse(self.journal.path.exists())
