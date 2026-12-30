@@ -34,3 +34,61 @@ th,td{padding:12px 6px;border-bottom:1px solid #e5ebe5}th{color:#6c7e71;font-wei
 
 #check{padding:11px 8px;width:100%;margin-top:10px;border-radius:11px;border:1px solid #b4cabb;color:#315f44;font-size:14px}
 #diagnostic p{margin-top:8px;font-size:14px}
+
+/* Paper journal */
+#archive { margin-bottom: 48px }
+#filters { display:grid; grid-template-columns:1fr 1fr 1.3fr auto auto; align-items:end; gap:16px; padding:16px 22px }
+#filters label { margin:0; min-width:0 }
+#filters button, #filters input, #filters select { height:44px; min-width:0 }
+#filters .primary { padding:0 22px }
+.overview { display:grid; grid-template-columns:minmax(0,1.75fr) minmax(320px,1fr); gap:16px }
+.overview .hero { display:flex; flex-direction:column; justify-content:space-between }
+.overview .metric { font-weight:500; letter-spacing:normal }
+#pnlChart { width:100%; display:block; overflow:visible }
+#noExits { margin:auto 0; padding:36px 0; color:#d1e5d6; font-size:14px }
+#archive dl { margin:10px 0 0; font-size:14px }
+#archive dl div { display:flex; gap:12px; justify-content:space-between; align-items:baseline; padding:9px 0 }
+#archive dl div + div { border-top:1px solid #e5ebe5 }
+#archive dt { flex-shrink:0; color:#586c5e }
+#archive dd { margin:0; text-align:right; font-weight:650; overflow-wrap:anywhere }
+#archive .explanation { margin:0 0 18px }
+#archive .scroll { max-height:none }
+#sessions tr { cursor:pointer }
+#sessions tr:hover, #sessions tr:focus-within { background:#f4f8f1 }
+.pager { margin-top:18px; font-size:13px }
+#sessionDetail { color:inherit; padding:0 24px 24px; border:0; border-radius:18px; width:min(92%,570px); max-height:85dvh }
+#sessionDetail::backdrop { background:rgba(13,36,25,.5) }
+#sessionDetail form { position:sticky; top:0; padding:20px 0 16px; background:white; border-bottom:1px solid #dfe6df }
+#detailBody { font-size:14px; overflow-wrap:anywhere }
+#detailBody h3 { margin:20px 0 6px; font-size:15px; color:#285a3e }
+#detailBody ol { padding-left:20px }
+#detailBody li, #detailBody > p { margin:14px 0 }
+#detailBody small { color:#5b6e62 }
+@media(max-width:960px) {
+  .bar { flex-wrap:wrap; height:auto; padding:13px 0; gap:12px }
+  nav { order:3; width:100% }
+  nav button { flex:1; padding:9px 3px }
+  .overview { grid-template-columns:1fr; gap:0 }
+  #filters { grid-template-columns:1fr 1fr; gap:12px; padding:16px }
+  #filters label:nth-child(3) { grid-column:1/-1 }
+}
+@media(max-width:600px) {
+  #archive dl { font-size:13px }
+  #archive dt { max-width:48% }
+  #archive .hero .flex { font-size:10px }
+  #archive .journal thead { display:none }
+  #archive .journal tr { display:grid; grid-template-columns:1fr auto; padding:12px 0; border-bottom:1px solid #dfe6df; gap:3px 8px }
+  #archive .journal td { border:0; padding:0; white-space:normal; overflow-wrap:anywhere; font-size:12px }
+  #sessions td:first-child { font-weight:700 }
+  #sessions td:nth-child(2) { grid-column:1; grid-row:2; color:#586c5e }
+  #sessions td:nth-child(3), #sessions td:nth-child(4) { grid-column:2; text-align:right }
+  #sessions td:nth-child(3) { grid-row:1 }
+  #sessions td:nth-child(5)::before { content:"P&L  " }
+  #sessions td:nth-child(6)::before { content:"Saldo  " }
+  #sessions td:nth-child(6) { text-align:right }
+  #sessions td:last-child { grid-column:1/-1; padding-top:4px }
+  #sessionDetail { padding:0 16px 16px }
+  #pnlChart text { font-size:22px }
+  #pnlChart { margin:12px 0 }
+  #archive .hero .chartlabel { font-size:11px }
+}
