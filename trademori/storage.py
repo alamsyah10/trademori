@@ -116,6 +116,13 @@ class Journal:
                       session.events[session.saved_events:], session.saved_events + 1)))
         session.saved_events = len(session.events)
 
+    @contextmanager
+    def snapshot(self):
+        """Keep related journal reads consistent without taking the worker lock."""
+        with self._connect(readonly=True) as db:
+            db.execute("BEGIN")
+            yield db
+
     def recent(self, limit=20):
         with self._connect(readonly=True) as db:
             rows = db.execute("""
