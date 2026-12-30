@@ -79,7 +79,7 @@ function update(){
   $("stop").disabled = busy;
   put("risk",yen(Number($("capital").value)*.005));
   put("submit",busy?"Memproses…":paper?"Mulai simulasi →":"Jalankan uji →");
-  put("caption",paper?"Data internet · setiap 10 detik. Sesi dimulai pada batas 5 menit berikutnya.":
+  put("caption",paper?"Ticker WebSocket · worker 1 detik. Sesi dimulai pada batas 5 menit berikutnya.":
     source==="gmo"?"Unduh data publik. Pengujian 90 hari bisa memakan waktu beberapa menit.":
     source==="demo"?"Data buatan, tanpa koneksi internet.":"CSV lokal · 5 menit · waktu JST. Format ada di README.");
 }
@@ -165,6 +165,12 @@ function displaySession(r){
     for(const key of ["fee","slip"]) $(key).value = +(r.config[key]*100).toFixed(12);
   }
   running=r.active; session=r.id;
+  const feed = r.feed;
+  const states = {connecting:"Menghubungkan",live:"Terhubung",reconnecting:"Menghubungkan ulang",
+                  stale:"Ticker kedaluwarsa",idle:"Tidak aktif"};
+  put("feedStatus",feed ? ["WebSocket",states[feed.state] ?? feed.state,
+    feed.age==null?null:"Ticker diterima "+fmt(feed.age,1)+" dtk lalu",
+    "Reconnect "+feed.reconnects].filter(v=>v!=null).join(" · ") : "Status feed tidak tersedia");
   put("paperStrategy",summaryLabel(r));
   show("paperStrategy",true);
   put("price",r.bid?yen(r.bid):"—");put("clock",r.updated+" JST");
@@ -180,7 +186,7 @@ function displaySession(r){
     put("status",running?"Mencoba koneksi ulang…":r.unresolved?"Posisi belum terselesaikan":"Sesi berhenti · periksa pesan kesalahan");
     put("error",r.failure);show("error",true);
   }
-  if(running)timer=setTimeout(()=>request("tick"),10000);
+  if(running)timer=setTimeout(()=>request("tick"),3000);
 }
 async function request(action){
   if(busy)return;
@@ -205,6 +211,7 @@ async function request(action){
   }catch(e){
     if(action==="tick" && session){
       put("status","Dashboard terputus · mencoba kembali");
+      put("price","—");put("feedStatus","Status feed tidak tersedia");
       put("error",readableError(e));show("error",true);
       timer=setTimeout(()=>request("tick"),10000);
       return;
@@ -214,6 +221,7 @@ async function request(action){
     else {
       show("savepaper",false);show("paperStrategy",false);
       put("status","Sesi tidak aktif");
+      put("feedStatus","WebSocket · Tidak aktif");
       put("position","Tidak ada transaksi riil. Sesi gagal atau dibatalkan tanpa penutupan baru.");
       put("price","—"); put("window",""); put("clock","JST"); if(action==="start")$("log").replaceChildren();
     }
@@ -233,7 +241,7 @@ $("check").onclick=async()=>{
   if(busy || running)return;
   busy=true;update();show("error",false);
   show("diagnostic",true);
-  put("diagnostic","Memeriksa status, harga BTC dan candle GMO Coin…");
+  put("diagnostic","Memeriksa REST: status, harga BTC dan candle GMO Coin…");
   try{
     const rows=await api("check",{});
     const title=document.createElement("h2");
