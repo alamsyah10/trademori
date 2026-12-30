@@ -8,11 +8,11 @@ from websockets.sync.client import connect
 from websockets.sync.server import serve
 from trademori.feed import FeedError
 from trademori.model import JST
-from trademori.stream import TickerFeed, SUBSCRIBE, URL
+from trademori.stream import OrderBookFeed, SUBSCRIBE, URL, MAX_AGE, SubscriptionError
 
 
 def frame(at, ask="100", bid="99"):
-    return json.dumps(dict(channel="ticker", symbol="BTC", ask=ask, bid=bid,
+    return json.dumps(dict(channel="orderbooks", symbol="BTC", asks=[dict(price=ask,size="0.01")], bids=[dict(price=bid,size="0.01")],
                            timestamp=at.replace(tzinfo=JST).astimezone(timezone.utc).isoformat()))
 
 
@@ -20,7 +20,7 @@ class StreamTests(TestCase):
     def setUp(self):
         self.now = datetime(2026, 1, 1, 20)
         self.elapsed = 100
-        self.feed = TickerFeed(clock=lambda:self.now, timer=lambda:self.elapsed)
+        self.feed = OrderBookFeed(clock=lambda:self.now, timer=lambda:self.elapsed)
 
     def test_valid_fresh_and_duplicate(self):
         self.feed._accept(frame(self.now))
@@ -43,19 +43,132 @@ class StreamTests(TestCase):
         self.feed._accept(frame(self.now))
         new = self.feed.quote()
         self.assertGreater(new.generation, old.generation)
-        self.feed._invalidate("reconnecting", "disconnected")
+        self.feed._disconnect("disconnected")
         with self.assertRaises(FeedError):
             self.feed.quote()
         self.now += timedelta(seconds=1)
         self.feed._accept(frame(self.now))
         self.assertGreater(self.feed.quote().generation, new.generation)
 
-    def test_invalid_ticker_and_stale_timestamp(self):
+    def test_invalid_orderbook_and_stale_timestamp(self):
         for raw in ("not JSON", frame(self.now, ask="0"), frame(self.now, bid="NaN"),
+                    frame(self.now, ask="90", bid="99"),
                     frame(self.now-timedelta(seconds=30)), frame(self.now+timedelta(seconds=4))):
-            with self.subTest(raw=raw), self.assertRaises(FeedError):
+            with self.subTest(raw=raw):
                 self.feed._accept(raw)
-        self.assertEqual(self.feed.snapshot()["state"], "connecting")
+                with self.assertRaises(FeedError):
+                    self.feed.quote()
+        self.assertEqual(self.feed.snapshot()["rejected"], 6)
+
+    def test_best_prices_and_equal_prices_on_new_timestamp(self):
+        item = json.loads(frame(self.now))
+        item["asks"].insert(0, dict(price="101", size=".2"))
+        item["bids"].insert(0, dict(price="98", size=".2"))
+        self.feed._accept(json.dumps(item))
+        q = self.feed.quote()
+        self.assertEqual((q.ask, q.bid), (100,99))
+        self.elapsed += 14
+        self.now += timedelta(seconds=14)
+        self.feed._accept(frame(self.now))
+        self.elapsed += 2
+        self.now += timedelta(seconds=2)
+        self.assertEqual(self.feed.quote().generation, q.generation)
+        self.assertEqual(self.feed.snapshot()["accepted"], 2)
+
+    def test_duplicate_messages_keep_transport_but_not_quote_fresh(self):
+        self.feed._accept(frame(self.now))
+        previous = self.now
+        for seconds in (10, 20, 30, 40, 50, 60, 70):
+            self.elapsed = 100+seconds
+            self.now = previous+timedelta(seconds=seconds)
+            self.feed._accept(frame(previous))
+            self.assertFalse(self.feed._silent(100))
+        stats = self.feed.snapshot()
+        self.assertEqual(stats["transport"], "connected")
+        self.assertEqual(stats["quote_state"], "stale")
+        self.assertEqual(stats["frame_age"], 0)
+        self.assertEqual(stats["snapshot_age"], 70)
+        self.assertEqual(stats["duplicates"], 7)
+        self.assertEqual(stats["reconnects"], 0)
+        with self.assertRaises(FeedError):
+            self.feed.quote()
+        self.feed._accept(frame(self.now))
+        self.assertEqual(self.feed.quote().generation, 1)
+
+    def test_invalid_snapshot_breaks_continuity_and_never_reuses_previous(self):
+        self.feed._accept(frame(self.now))
+        quote = self.feed.quote()
+        item = json.loads(frame(self.now+timedelta(seconds=1)))
+        item["bids"] = []
+        self.feed._accept(json.dumps(item))
+        with self.assertRaises(FeedError):
+            self.feed.quote()
+        self.assertEqual(self.feed.snapshot()["transport"], "connected")
+        self.feed._accept(frame(quote.stamp))
+        with self.assertRaises(FeedError):
+            self.feed.quote()
+        self.now += timedelta(seconds=2)
+        self.elapsed += 2
+        self.feed._accept(frame(self.now))
+        self.assertGreater(self.feed.quote().generation, quote.generation)
+
+    def test_other_channel_and_out_of_order_never_refresh_quote(self):
+        self.feed._accept(frame(self.now))
+        q = self.feed.quote()
+        self.elapsed += 5
+        item = json.loads(frame(self.now))
+        item["symbol"] = "BTC_JPY"
+        self.feed._accept(json.dumps(item))
+        self.feed._accept(frame(self.now-timedelta(seconds=1)))
+        self.assertEqual(self.feed.quote(), q)
+        self.assertEqual(self.feed.snapshot()["frames"], 2)
+        self.assertEqual(self.feed.snapshot()["rejected"], 1)
+
+    def test_silence_is_independent_of_freshness(self):
+        self.feed._accept(frame(self.now))
+        self.elapsed += MAX_AGE + 1
+        self.assertFalse(self.feed._silent(100))
+        with self.assertRaises(FeedError):
+            self.feed.quote()
+        self.elapsed = 160
+        self.assertTrue(self.feed._silent(100))
+
+    def test_subscription_error_does_not_leak_response_text(self):
+        with self.assertRaisesRegex(SubscriptionError, "ERR-5003") as exc:
+            self.feed._accept(json.dumps({"error": "ERR-5003 private response"}))
+        self.assertNotIn("private response", str(exc.exception))
+
+    def test_reader_does_not_reconnect_when_duplicate_frames_keep_arriving(self):
+        at = self.now
+        feed = self.feed
+        test = self
+        sends = []
+
+        class FakeSocket:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                pass
+
+            def send(self, raw):
+                sends.append(json.loads(raw))
+
+            def recv(self, timeout):
+                test.elapsed += 10
+                test.now += timedelta(seconds=10)
+                if test.elapsed > 170:
+                    feed._stop.set()
+                return frame(at)
+
+        with patch.object(feed, "_connect", return_value=FakeSocket()) as connector, \
+             patch("trademori.stream._next_subscription", 0):
+            feed._run()
+        connector.assert_called_once()
+        self.assertEqual(sends, [SUBSCRIBE])
+        self.assertGreater(feed.snapshot()["duplicates"], 3)
+        self.assertEqual(feed.snapshot()["failures"], 0)
+        self.assertEqual(feed.snapshot()["reconnects"], 0)
 
     def test_local_websocket_subscription_reconnect_and_stop(self):
         received = []
@@ -79,7 +192,7 @@ class StreamTests(TestCase):
             def connector(url, **kw):
                 self.assertEqual(url, URL)
                 return connect(f"ws://127.0.0.1:{server.socket.getsockname()[1]}", proxy=None, **kw)
-            f = TickerFeed(connector)
+            f = OrderBookFeed(connector)
             def wait_quote():
                 deadline = monotonic()+5
                 while monotonic() < deadline:

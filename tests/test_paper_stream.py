@@ -12,7 +12,7 @@ from trademori import market
 from trademori.feed import FeedError
 from trademori.model import Bar, STEP
 from trademori.storage import Journal
-from trademori.stream import TickerFeed
+from trademori.stream import OrderBookFeed
 from test_stream import frame
 
 START = datetime(2026, 1, 2, 20)
@@ -33,7 +33,7 @@ class PaperStreamTests(TestCase):
         self.bars = self.enterContext(patch.object(market, "cached_day", return_value=[
             Bar.parse(START+i*STEP, [10000000 if i < 0 else 10010000]*4+[1])
             for i in range(-60, 1)]))
-        self.feed = TickerFeed(clock=lambda: self.now, timer=lambda: self.timer)
+        self.feed = OrderBookFeed(clock=lambda: self.now, timer=lambda: self.timer)
         self.result = app.control("/start", CFG)
 
     def advance(self, at, *, bid="10000000", ask="10010000"):
@@ -69,7 +69,7 @@ class PaperStreamTests(TestCase):
 
     def test_disconnected_open_position_is_unresolved(self):
         self.enter_position()
-        self.feed._invalidate("reconnecting", "network")
+        self.feed._disconnect("network")
         app.worker_step(self.feed)
         self.assertEqual(app.journal.recent()[0]["trade_status"], "unresolved")
         self.assertIsNone(app.paper.trade)
@@ -77,7 +77,7 @@ class PaperStreamTests(TestCase):
 
     def test_fast_reconnect_within_worker_tick_is_unresolved(self):
         self.enter_position()
-        self.feed._invalidate("reconnecting", "network")
+        self.feed._disconnect("network")
         self.advance(self.now+timedelta(seconds=1), ask="12010000", bid="12000000")
         app.worker_step(self.feed)
         self.assertEqual(app.journal.recent()[0]["trade_status"], "unresolved")
@@ -85,7 +85,7 @@ class PaperStreamTests(TestCase):
 
     def test_manual_stop_rejects_gap_even_after_reconnect(self):
         self.enter_position()
-        self.feed._invalidate("reconnecting", "network")
+        self.feed._disconnect("network")
         self.advance(self.now+timedelta(seconds=1))
         self.assertTrue(app.control("/stop", self.result)["unresolved"])
         self.assertIsNone(app.paper.trade)
@@ -128,7 +128,7 @@ class PaperStreamTests(TestCase):
     def test_worker_starts_one_feed_only_and_stops_it(self):
         self.advance(START)
         stop = Event()
-        with patch.object(app, "TickerFeed", return_value=self.feed) as factory, \
+        with patch.object(app, "OrderBookFeed", return_value=self.feed) as factory, \
              patch.object(self.feed, "start") as start, patch.object(self.feed, "stop") as close:
             thread = Thread(target=app.worker, args=(stop,))
             thread.start()

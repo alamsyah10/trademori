@@ -20,7 +20,7 @@ from trademori.model import Settings
 from trademori.feed import network_budget, FeedError
 from trademori.paper import Session
 from trademori.storage import Journal
-from trademori.stream import TickerFeed
+from trademori.stream import OrderBookFeed
 from trademori.strategy import select, catalog
 
 ROOT = Path(__file__).parent.resolve()
@@ -105,7 +105,7 @@ def worker(stop):
                 if feed:
                     feed.stop()
                 current = candidate
-                feed = TickerFeed() if candidate else None
+                feed = OrderBookFeed() if candidate else None
                 if feed:
                     feed.start()
             if current is not None:
