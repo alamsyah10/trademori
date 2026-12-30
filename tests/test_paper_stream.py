@@ -125,6 +125,37 @@ class PaperStreamTests(TestCase):
         self.assertIsNotNone(app.paper.pos)
         self.assertIsNone(app.paper.failure)
 
+    def test_final_feed_statistics_are_retained_and_journaled(self):
+        self.advance(START)
+        app.worker_step(self.feed)
+        self.feed._disconnect("network")
+        app.worker_step(self.feed)
+        self.advance(START+timedelta(seconds=2))
+        app.worker_step(self.feed)
+        r = app.control("/stop", self.result)
+        self.assertEqual(r["feed"]["failures"], 1)
+        self.assertEqual(r["feed"]["accepted"], 2)
+        self.assertEqual(r["feed"]["state"], "idle")
+        self.assertEqual(r["feed"]["ended_transport"], "connected")
+        self.feed.stop()
+        self.assertEqual(app.control("/current", {})["feed"], r["feed"])
+        with app.journal.snapshot() as db:
+            rows = db.execute("SELECT event_type, message FROM session_events WHERE session_id=? ORDER BY sequence",
+                              (app.paper.journal_id,)).fetchall()
+            self.assertEqual(rows[-2]["event_type"], "feed_summary")
+            self.assertIn("kegagalan 1", rows[-2]["message"])
+            self.assertEqual(rows[-1]["event_type"], "stopped")
+
+    def test_invalid_orderbook_with_open_position_remains_unresolved_after_fresh_snapshot(self):
+        self.enter_position()
+        # No worker tick between invalid and fresh messages.
+        self.feed._accept(frame(self.now, ask="0"))
+        self.advance(self.now+timedelta(seconds=1), ask="11010000", bid="11000000")
+        app.worker_step(self.feed)
+        self.assertEqual(app.journal.recent()[0]["trade_status"], "unresolved")
+        self.assertIsNone(app.paper.trade)
+        self.assertEqual(app.paper.final_feed["gaps"], 1)
+
     def test_worker_starts_one_feed_only_and_stops_it(self):
         self.advance(START)
         stop = Event()

@@ -29,6 +29,7 @@ class Session:
         self.failure = None
         self.retry_since = None
         self.stream = None
+        self.final_feed = None
         self.entry_generation = None
         self.note(at, "Sesi kertas dimulai. Menunggu candle penuh pertama.", "start")
 
@@ -46,12 +47,26 @@ class Session:
             self.status = "unresolved"
             self.last_bid = None
             reason += " · posisi belum terselesaikan; tidak ada harga penutupan valid"
+        if self.stream and self.final_feed is None:
+            # Freeze the session's counters before the worker closes the socket.
+            stats = self.stream.snapshot()
+            self.final_feed = dict(stats, ended_transport=stats["transport"],
+                                   ended_quote_state=stats["quote_state"], transport="idle",
+                                   state="idle", quote_state="unavailable", retry_in=None,
+                                   message="Sesi berakhir.")
+            summary = (f"WebSocket order book · frame {stats['frames']} · snapshot valid {stats['accepted']}"
+                       f" · duplikat {stats['duplicates']} · ditolak {stats['rejected']}"
+                       f" · reconnect {stats['reconnects']} · kegagalan {stats['failures']}"
+                       f" · jeda harga {stats['gaps']}")
+            if stats["last_error"]:
+                summary += " · kejadian terakhir: " + stats["last_error"]
+            self.note(at, summary, "feed_summary")
         self.note(at, reason, "exit" if self.trade else self.status)
         return self.report()
 
     def connection_error(self, at, reason):
         if not self.failure:
-            self.note(at, "Mencoba koneksi ulang · " + reason, "feed_error")
+            self.note(at, "Menunggu pemulihan data · " + reason, "feed_error")
             self.retry_since = at
         self.failure = reason
         self.last_bid = None
@@ -60,9 +75,13 @@ class Session:
         return self.report()
 
     def report(self):
-        feed = (self.stream.snapshot() if self.stream and self.active
-                else dict(source="websocket", state="connecting" if self.active else "idle",
-                          age=None, reconnects=0, message="Menunggu feed." if self.active else "Sesi tidak aktif."))
+        feed = (self.stream.snapshot() if self.stream and self.active else self.final_feed)
+        if feed is None:
+            feed = dict(source="websocket", channel="orderbooks", state="connecting" if self.active else "idle",
+                        transport="connecting" if self.active else "idle", quote_state="unavailable",
+                        age=None, frame_age=None, snapshot_age=None, reconnects=0, failures=0,
+                        frames=0, accepted=0, duplicates=0, rejected=0, gaps=0, retry_in=None,
+                        message="Menunggu feed." if self.active else "Sesi tidak aktif.", last_error=None)
         bid = self.last_bid
         if self.active and self.stream:
             try:
@@ -145,10 +164,10 @@ class Session:
                 raise FeedError(reason)
         triggered = bool(bars and self.strategy.triggered(bars[:self.strategy.warmup], bars[self.strategy.warmup:]))
         if self.stream:
-            # No REST ticker/status polling. Check market OPEN only before virtual entry.
+            # No REST price/status polling. Check market OPEN only before virtual entry.
             q = self._check_quote()
             if bars and q.stamp < cutoff and (market.now()-cutoff).total_seconds() <= 45:
-                raise FeedError("Menunggu ticker setelah penutupan candle.")
+                raise FeedError("Menunggu snapshot order book setelah penutupan candle.")
             if triggered:
                 market.status()
                 q = self._check_quote()
@@ -162,7 +181,7 @@ class Session:
         if self.failure and not 0 <= (at-self.retry_since).total_seconds() < 120:
             return self.finish(at, "Batas waktu koneksi ulang habis", status="interrupted")
         if self.failure:
-            self.note(at, "Koneksi pulih", "recovered")
+            self.note(at, "Data pulih", "recovered")
             self.failure = self.retry_since = None
         self.last, self.last_bid = at, bid
         if self.pos:
