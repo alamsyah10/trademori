@@ -1,6 +1,6 @@
-# Menjalankan Trademori 0.2.0 di Windows
+# Menjalankan Trademori 0.3.0 di Windows
 
-Sebelum memperbarui, hentikan simulasi lama dan unduh CSV. Sesi v0.1.x tidak bisa dipindahkan otomatis. Jika menjalankan Python lokal, tekan Ctrl+C di terminal lama. Gunakan folder proyek yang sama. Di halaman baru, pastikan terlihat **0.2.0**.
+Sebelum memperbarui, hentikan simulasi lama dan unduh CSV. Sesi v0.1.x tidak bisa dipindahkan otomatis. Jika menjalankan Python lokal, tekan Ctrl+C di terminal lama. Gunakan folder proyek yang sama. Di halaman baru, pastikan terlihat **0.3.0**.
 
 ## Jika data GMO Coin terputus
 
@@ -29,7 +29,16 @@ Hentikan aplikasi lokal, lalu jalankan `docker compose up -d --build` di folder 
 
 ## Memeriksa riwayat simulasi
 
-Server membuat database saat pertama kali dijalankan. Pilih satu perintah sesuai cara kamu menjalankan aplikasi.
+Buka **Riwayat & Analitik** untuk melihat sesi simulasi langsung, termasuk yang sudah tersimpan sejak v0.2.0. Tidak perlu membuat database baru.
+
+1. Pilih rentang tanggal mulai sesi (JST) dan status. Klik **Terapkan** untuk memuat atau memperbarui hasil.
+2. Klik **Lihat** untuk memeriksa pengaturan, harga masuk dan keluar, serta urutan kejadian saat koneksi terganggu.
+3. Klik **Unduh CSV** untuk menyimpan seluruh hasil filter. Tabel menampilkan 20 sesi per halaman.
+4. Gunakan **Atur ulang** untuk menghapus filter. Saat simulasi berjalan, kembali ke **Simulasi langsung** untuk menghentikannya.
+
+Jika sesi dihentikan tanpa membeli BTC, saldo akhir tetap sama dengan modal awal dan P&L ditampilkan sebagai tanda pisah. Grafik baru muncul setelah ada transaksi tertutup. Grafik menjumlahkan hasil bersih tiap transaksi karena setiap sesi memakai modal awal sendiri. Hasil demo dan uji historis tidak masuk di sini.
+
+Untuk melihat riwayat melalui terminal, pilih satu perintah sesuai cara menjalankan aplikasi.
 
 ```powershell
 # Docker
@@ -43,5 +52,5 @@ Perintah menampilkan maksimal 20 sesi terbaru. Jika belum ada sesi, hasilnya kos
 
 - Docker memakai volume `trademori-data` di `/app/data`. Python lokal memakai `data/trademori.db` di folder proyek. Keduanya terpisah.
 - Gunakan nama proyek Compose yang sama. Hindari `docker compose down -v` karena akan menghapus volume beserta riwayatnya.
-- Setelah restart, sesi aktif sebelumnya dicatat sebagai `interrupted`. Jika ada posisi terbuka, statusnya `unresolved` tanpa harga jual atau laba akhir. Sesi baru dimulai dengan saldo virtual baru. Dashboard belum menampilkan riwayat sesi lama.
+- Setelah restart, sesi aktif sebelumnya dicatat sebagai `interrupted`. Jika ada posisi terbuka, statusnya `unresolved` tanpa harga jual atau laba akhir. Sesi baru dimulai dengan saldo virtual baru.
 - Jika penulisan gagal, periksa ruang disk dan izin folder data. Biarkan server mencoba menyimpan ulang sebelum memulai ulang aplikasi.

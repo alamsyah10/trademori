@@ -6,7 +6,7 @@ A lightweight, local-first algorithmic trading research platform for backtesting
 
 Trademori is a Python research lab for BTC/JPY spot trading. It uses public GMO Coin market data, requires no exchange account or API keys, and has no third-party Python runtime dependencies. The dashboard is currently in Indonesian.
 
-**Simulation only (v0.2.0). Trademori cannot place real orders.**
+**Simulation only (v0.3.0). Trademori cannot place real orders.**
 
 ## Features
 
@@ -14,7 +14,7 @@ Trademori is a Python research lab for BTC/JPY spot trading. It uses public GMO 
 - Live paper trading with a backend worker independent of the browser.
 - Risk-based position sizing, modeled fees and slippage, stop loss and take profit.
 - Connection diagnostics, temporary pre-entry recovery, and unresolved-position handling.
-- SQLite paper journal, CSV exports and a documented historical experiment.
+- SQLite paper journal, session history, realized P&L chart and filtered CSV exports.
 - Local execution with uv or Docker Compose.
 
 ## Quick start
@@ -65,6 +65,7 @@ flowchart TD
     API -->|Start or stop| PS["Paper session"]
     Worker["Background worker"] -->|Update| PS
     BT --> Rules["Strategy and execution"]
+    API -->|Read history| DB
     PS --> Rules
     BT -->|Historical candles| Data["Market data"]
     PS -->|Quotes and candles| Data
@@ -97,8 +98,23 @@ uv run --no-project --python 3.12 python app.py --history
 
 Each session starts with a fresh virtual balance. Restarting the server keeps
 the journal but ends the previous run. An open position is marked `unresolved`
-and has no recorded sale or final balance. The dashboard shows the current
-process's session. Use `--history` for earlier runs.
+and has no recorded sale or final balance.
+
+### Session history and analytics
+
+Open **Riwayat & Analitik** to see previous paper sessions, including those from
+v0.2.0. No database migration is required. Select a date range or session status
+and click **Terapkan**. Dates refer to the session creation time in JST, inclusive
+of both endpoints. Click **Lihat** for settings, fills and the event timeline.
+The journal is a snapshot. Click **Terapkan** again to refresh it. Opening the
+tab does not stop the paper worker.
+
+The table shows 20 sessions per page. The summary, chart and **Unduh CSV**
+cover all matches. Only closed trades count towards realized P&L and win rate.
+An em dash indicates a missing or undefined value. Each session has its own
+starting capital, so cumulative P&L measures the sum of realized results in yen.
+See [journal metrics and HTTP endpoints](docs/DATABASE.md#journal-analytics)
+for definitions and edge cases.
 
 Run one server per database. If a write fails, check disk space and permissions
 before restarting. Pending changes can be lost on shutdown. See the
@@ -157,7 +173,7 @@ The strategy is a pure function in `trademori/strategy.py`. Sizing and fills liv
 
 ## Continuous integration
 
-GitHub Actions runs unit tests, Python and JavaScript syntax checks, a Docker build, an HTTP smoke test and a container recreation check on pull requests and pushes to main. Tests do not require exchange credentials or live market data.
+GitHub Actions runs unit tests, Python and JavaScript syntax checks, a Docker build, an HTTP smoke test and a container recreation check with journal API verification on pull requests and pushes to main. Tests do not require exchange credentials or live market data.
 
 ```sh
 docker compose exec -T trademori uv run --no-project python -m unittest discover -s tests -v
@@ -168,7 +184,7 @@ The second command is a manual live connectivity diagnostic, not a CI requiremen
 
 ## Roadmap
 
-Planned features include a session history dashboard, multiple strategies, out-of-sample evaluation, and performance visualization.
+Planned features include multiple strategies, out-of-sample evaluation and side-by-side performance comparisons.
 
 ## Before any live integration
 

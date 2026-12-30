@@ -244,7 +244,7 @@ if __name__ == "__main__":
     with ThreadingHTTPServer((host, 8765), Handler) as srv:
         journal.initialize(market.now())
         url = "http://127.0.0.1:8765/"
-        print(f"Trademori 0.2.0  {url}  |  Simulasi saja. Tekan Ctrl+C untuk berhenti.",flush=True)
+        print(f"Trademori 0.3.0  {url}  |  Simulasi saja. Tekan Ctrl+C untuk berhenti.",flush=True)
         if os.environ.get("TRADEMORI_NO_BROWSER") != "1" and host == "127.0.0.1":
             threading.Timer(.4, webbrowser.open, args=[url]).start()
         stop = threading.Event()

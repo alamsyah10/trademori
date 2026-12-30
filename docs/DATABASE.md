@@ -138,3 +138,44 @@ runs as interrupted or unresolved.
   startup. To evolve the schema, add the next numbered SQL file to
   [migrations](../trademori/migrations), append its filename to `MIGRATIONS`
   in `storage.py`, and update the diagram and [storage tests](../tests/test_storage.py).
+
+## Journal analytics
+
+The dashboard reads the v1 schema through a separate read-only SQLite connection.
+Each request uses a single snapshot. A later export or refresh may include newer
+events. Reading never triggers restart recovery, a market poll or a trade.
+
+| GET endpoint | Result |
+| --- | --- |
+| `/api/sessions` | `items`, `page`, `pages` and `stats` for the full selection |
+| `/api/sessions/{id}` | Session with decoded settings, nullable trade and events in sequence order |
+| `/api/sessions.csv` | One row per matching session, newest first, UTF-8 with BOM and blank missing values |
+
+Use the dashboard's `X-Session` header on the same loopback host. The ID in
+the detail URL is the journal ID from the list. It cannot control a simulation.
+Both list and export accept optional `start`, `end` (YYYY-MM-DD) and `status`
+filters. Bounds include both dates and apply to `created_at` in JST, even for
+a trade that closes after midnight. Only the list accepts `page`, starting
+at 1 with 20 rows per page. A page past the end returns the last page.
+An empty selection returns page 1 with no items. Invalid filters return 400,
+missing access returns 403 and unknown IDs return 404.
+
+### Metric definitions
+
+- Count every selected session once. Count unresolved sessions separately.
+  Only `closed` trades contribute realized P&L. A manual sale with a valid
+  exit counts. An open or unresolved position and a session without an entry
+  contribute no trade, even if a final balance is available.
+- Use stored net results after costs, in JPY. Sum them in exit order to
+  draw the curve, starting at zero. A separate virtual balance is funded
+  for each session. No capital is carried forward between paper sessions.
+- Win rate is positive trades divided by all closed trades, as a percentage.
+  A zero result is a closed trade and counts as a draw. Average wins and
+  losses use strictly positive and negative results respectively.
+- Profit factor is the sum of positive results divided by the absolute
+  sum of losses. It is null with no losses. With no closed trades, net
+  P&L and win rate are null, and the curve is empty. Monetary values
+  and ratios use Decimal on the server and decimal strings in JSON.
+- For example, results of +30, −10 and 0 yen plus a stopped session with
+  no entry give four sessions, three closed trades, +20 yen, a 33.33% win
+  rate and a profit factor of 3. The chart contains three exits.
