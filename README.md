@@ -4,15 +4,16 @@
 
 A lightweight, local-first algorithmic trading research platform for backtesting, paper trading, and strategy evaluation.
 
-Trademori is a Python research lab for BTC/JPY spot trading. It uses public GMO Coin market data, requires no exchange account or API keys, and has no third-party Python runtime dependencies. The dashboard is currently in Indonesian.
+Trademori is a Python research lab for BTC/JPY spot trading. It uses public GMO Coin market data, requires no exchange account or API keys, and uses a pinned WebSocket client for its public ticker subscription. The dashboard is currently in Indonesian.
 
-**Simulation only (v0.4.0). Trademori cannot place real orders.**
+**Simulation only (v0.4.1). Trademori cannot place real orders.**
 
 ## Features
 
 - [Four strategies](#strategy-selection) shared by historical and paper sessions.
 - Historical backtesting using public candles, local CSV files, or synthetic demo data.
-- Live paper trading with a backend worker independent of the browser.
+- Live paper trading via a public WebSocket ticker, with a backend worker independent of the browser.
+- Shared REST request pacing, rate-limit cooldown and in-memory candle caching.
 - Risk-based position sizing, modeled fees and slippage, stop loss and take profit.
 - Connection diagnostics, temporary pre-entry recovery, and unresolved-position handling.
 - SQLite paper journal, session history, realized P&L chart and filtered CSV exports.
@@ -48,10 +49,10 @@ Stop the virtual session and export any CSV you want before rebuilding. Keep Doc
 ### Local execution with uv
 
 ```sh
-uv run --no-project --python 3.12 python app.py
+uv run --no-project --python 3.12 --with-requirements requirements.txt python app.py
 ```
 
-Python 3.11+ also works directly (`py app.py` on Windows or `python3 app.py` on macOS/Linux). Keep the terminal running. Stop the session before pressing Ctrl+C. If port 8765 is occupied, stop the previous instance.
+Python 3.11+ also works after installing `requirements.txt` in a virtual environment. Keep the terminal running. Stop the session before pressing Ctrl+C. If port 8765 is occupied, stop the previous instance.
 
 ## Architecture
 
@@ -69,8 +70,10 @@ flowchart TD
     API -->|Read history| DB
     PS --> Rules
     BT -->|Historical candles| Data["Market data"]
-    PS -->|Quotes and candles| Data
-    Data --> Feed["GMO Coin public API"]
+    PS -->|Closed candles and entry status| Data
+    PS -->|Bid and ask| WS["WebSocket ticker"]
+    Data --> REST["GMO Coin public REST"]
+    WS --> GMO["GMO Coin public WebSocket"]
     PS -->|State changes| Journal["SQLite journal"]
     Journal --> DB[("trademori.db")]
 ```
@@ -78,6 +81,14 @@ flowchart TD
 The diagram shows the GMO Coin data path. CSV imports and synthetic backtests
 also work offline. See the [database diagram and session lifecycle](docs/DATABASE.md)
 for the records written at entry, exit and restart.
+
+## Market data reliability
+
+See [Market feed design](docs/MARKET_FEED.md) for WebSocket lifecycle, REST
+request limits, freshness checks, and recovery behavior. The live dashboard
+reads the worker's in-memory state; each browser refresh does not call GMO Coin.
+The `--check` command remains a REST diagnostic. To check the WebSocket itself,
+start a paper session and observe the connection status.
 
 ## Paper journal
 
@@ -94,7 +105,7 @@ Each line is a JSON object. An empty journal produces no lines.
 # Docker
 docker compose exec -T trademori python app.py --history
 # Local
-uv run --no-project --python 3.12 python app.py --history
+uv run --no-project --python 3.12 --with-requirements requirements.txt python app.py --history
 ```
 
 Each session starts with a fresh virtual balance. Restarting the server keeps
@@ -202,7 +213,7 @@ time,open,high,low,close,volume
 2026-01-01 20:00,10000000,10020000,9995000,10015000,0.7
 ```
 
-Reopening the browser retrieves the current session while the worker is running. A manual stop uses a recent bid only when the feed is healthy. An unresolved position blocks new sessions in the current process. Its journal entry remains unresolved after restart.
+Reopening the browser retrieves the current session while the worker is running. A manual stop uses a fresh WebSocket bid only when the feed is healthy and continuous since entry. An unresolved position blocks new sessions in the current process. Its journal entry remains unresolved after restart.
 
 ## Experiment design
 
@@ -216,10 +227,10 @@ Reopening the browser retrieves the current session while the worker is running.
 ## Development
 
 ```powershell
-uv run --no-project --python 3.12 python -m unittest discover -s tests -v
+uv run --no-project --python 3.12 --with-requirements requirements.txt python -m unittest discover -s tests -v
 ```
 
-Signal functions and the strategy registry live in `trademori/strategy.py`. Indicator calculations live in `trademori/indicators.py`. Sizing and fills live in `execution.py`. The historical runner and forward session use the same signals and cost model. `market.py` and `feed.py` handle public market data and connection diagnostics. The HTTP server binds to loopback by default, serves fixed assets and accepts same-app requests using a per-process token. Do not expose it to the internet.
+Signal functions and the strategy registry live in `trademori/strategy.py`. Indicator calculations live in `trademori/indicators.py`. Sizing and fills live in `execution.py`. The historical runner and forward session use the same signals and cost model. `market.py` and `feed.py` handle public market data and connection diagnostics. `stream.py` owns the public WebSocket connection and freshness tracking. The HTTP server binds to loopback by default, serves fixed assets and accepts same-app requests using a per-process token. Do not expose it to the internet.
 
 ## Continuous integration
 
@@ -234,7 +245,7 @@ The second command is a manual live connectivity diagnostic, not a CI requiremen
 
 ## Roadmap
 
-Planned features include out-of-sample evaluation and side-by-side performance comparisons.
+Planned features include explicit unresolved-position review and recovery research, out-of-sample evaluation, and side-by-side performance comparisons.
 
 ## Before any live integration
 
