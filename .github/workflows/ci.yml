@@ -34,7 +34,9 @@ jobs:
       - name: Python syntax check
         run: uv run --no-project --python 3.12 python -m compileall -q app.py trademori tests
       - name: JavaScript syntax check
-        run: node --check web/app.js
+        run: |
+          node --check web/app.js
+          node --check web/journal.js
 
   docker:
     name: Docker smoke test
@@ -68,6 +70,8 @@ jobs:
           docker compose up -d --force-recreate --wait --wait-timeout 120
           docker compose exec -T trademori python app.py --history > after.jsonl
           cmp before.jsonl after.jsonl
+      - name: Verify dashboard history after recreation
+        run: docker compose exec -T trademori python tests/smoke_journal.py
       - name: Container logs
         if: always()
         run: docker compose logs --no-color
