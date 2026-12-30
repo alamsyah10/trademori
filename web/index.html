@@ -3,16 +3,17 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="token" content="__TOKEN__"><title>Trademori · Simulasi BTC/JPY</title>
 <link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script>
+<script src="/journal.js" defer></script>
 </head><body>
 <header><div class="wrap bar">
 <div class="brand"><svg width="33" height="33" viewBox="0 0 34 34" aria-hidden="true"><rect width="34" height="34" rx="10" fill="#26382f"/><path d="M7 23V13m7 13V8m7 15V13m6 7V8" stroke="#c7f38b" stroke-width="3" stroke-linecap="round"/></svg>Trademori</div>
-<nav><button id="backtab" aria-pressed="true">Uji historis</button><button id="papertab" aria-pressed="false">Simulasi langsung</button></nav>
+<nav><button id="backtab" aria-pressed="true">Uji historis</button><button id="papertab" aria-pressed="false">Simulasi langsung</button><button id="archivetab" aria-pressed="false">Riwayat &amp; Analitik</button></nav>
 <span class="badge">● &nbsp; Simulasi saja · 0.2.0</span>
 </div></header>
 <main class="wrap">
 <div class="head"><div><div class="eyebrow">BTC / JPY &nbsp; · &nbsp; SPOT &nbsp; / &nbsp; 5 MENIT</div>
 <h1 id="title">Uji strategi</h1></div><div class="right">Breakout 15 menit &nbsp; · &nbsp; Tanpa leverage</div></div>
-<div class="grid">
+<div class="grid" id="workspace">
 <aside><form id="setup" class="card"><h2>Pengaturan sesi</h2>
 <fieldset id="parameters">
 <div id="backsettings">
@@ -66,4 +67,64 @@
 <div class="card"><div class="flex"><h2>Aktivitas sesi</h2><button class="link" id="savepaper" hidden>Unduh CSV ↓</button></div><div id="log"><p>Tekan Mulai untuk membaca harga. Tidak memerlukan akun atau API key.</p></div></div>
 <p class="fine">Worker Python berjalan selama program dan laptop aktif, meskipun tab ditutup. Gangguan data dapat menghentikan sesi demi keamanan. Tidak ada order sungguhan.</p>
 </div>
-</section></div></main></body></html>
+</section></div>
+<section id="archive" aria-label="Riwayat simulasi" hidden>
+<form id="filters" class="card">
+  <label>Dari (JST)<input type="date" name="start"></label>
+  <label>Sampai (JST)<input type="date" name="end"></label>
+  <label>Status sesi<select name="status">
+    <option value="">Semua status</option>
+    <option value="running">Berjalan</option>
+    <option value="completed">Selesai</option>
+    <option value="stopped">Dihentikan</option>
+    <option value="interrupted">Terputus</option>
+    <option value="unresolved">Belum terselesaikan</option>
+  </select></label>
+  <button class="primary" type="submit">Terapkan</button>
+  <button class="link" type="reset">Atur ulang</button>
+</form>
+<p id="archiveMessage" class="note" role="status" hidden></p>
+<div id="report" hidden>
+  <div class="overview">
+    <div class="card hero">
+      <div class="flex"><span>SIMULASI LANGSUNG</span><span id="period"></span></div>
+      <h2 class="metric">P&amp;L bersih terealisasi</h2>
+      <div class="line"><strong id="net">—</strong></div>
+      <svg id="pnlChart" viewBox="0 0 690 200" role="img" aria-label="Akumulasi hasil bersih per transaksi tertutup dalam yen"></svg>
+      <p id="noExits">Belum ada transaksi tertutup untuk digambar.</p>
+      <div class="flex chartlabel" id="pnlLabels"><span>Awal · ¥0</span><span id="lastExit"></span></div>
+    </div>
+    <div class="card breakdown">
+      <h2>Ringkasan sesi</h2>
+      <dl>
+        <div><dt>Total sesi</dt><dd id="sessionCount"></dd></div>
+        <div><dt>Transaksi tertutup</dt><dd id="closedCount"></dd></div>
+        <div><dt>Menang / kalah / impas</dt><dd id="outcomes"></dd></div>
+        <div><dt>Win rate</dt><dd id="winRate"></dd></div>
+        <div><dt>Profit factor</dt><dd id="factor"></dd></div>
+        <div><dt>Rata-rata untung / rugi</dt><dd id="averages"></dd></div>
+        <div><dt>Posisi belum terselesaikan</dt><dd id="unresolvedCount"></dd></div>
+      </dl>
+    </div>
+  </div>
+  <p class="fine explanation">Grafik menjumlahkan hasil bersih menurut urutan keluar. Setiap sesi memakai modal baru. Win rate dihitung dari transaksi tertutup, termasuk impas. Profit factor dihitung jika ada kerugian.</p>
+  <div class="card journal">
+    <div class="flex"><h2>Riwayat sesi</h2><button class="link" id="downloadArchive">Unduh CSV ↓</button></div>
+    <p id="selection" class="fine"></p>
+    <div class="scroll">
+      <table><thead><tr><th>Mulai (JST)</th><th>Strategi</th><th>Status sesi</th><th>Transaksi</th><th>P&amp;L</th><th>Saldo akhir</th><th>Detail</th></tr></thead>
+      <tbody id="sessions"></tbody></table>
+    </div>
+    <div class="flex pager">
+      <button class="link" id="prevPage">← Sebelumnya</button>
+      <span id="pageLabel" aria-live="polite"></span>
+      <button class="link" id="nextPage">Berikutnya →</button>
+    </div>
+  </div>
+</div>
+<dialog id="sessionDetail" aria-labelledby="detailTitle">
+  <form method="dialog" class="flex"><h2 id="detailTitle">Detail sesi</h2><button class="link">Tutup ✕</button></form>
+  <div id="detailBody" aria-live="polite"></div>
+</dialog>
+</section>
+</main></body></html>

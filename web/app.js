@@ -18,7 +18,10 @@ function update(){
   $("parameters").disabled = busy || running;
   $("submit").disabled = busy;
   show("check",!running); $("check").disabled=busy;
-  $("backtab").disabled = $("papertab").disabled = busy || running;
+  $("backtab").disabled = busy || running;
+  $("papertab").disabled = busy && !running;
+  $("archivetab").disabled = busy && !running;
+  put("papertab",running ? "● Simulasi langsung" : "Simulasi langsung");
   show("submit",!running);
   show("stop",running);
   $("stop").disabled = busy;
@@ -29,8 +32,11 @@ function update(){
     source==="demo"?"Data buatan, tanpa koneksi internet.":"CSV lokal · 5 menit · waktu JST. Format ada di README.");
 }
 function tab(isPaper){
+  show("workspace",true);
+  show("archive",false);
+  $("archivetab").setAttribute("aria-pressed",false);
   paper = isPaper;
-  show("history",!paper && $("balance").textContent!=="—"); show("paper",paper); show("backsettings",!paper); show("error",false);
+  show("history",!paper && $("balance").textContent!=="—"); show("paper",paper); show("backsettings",!paper); if(!running)show("error",false);
   $("backtab").setAttribute("aria-pressed",!paper);
   $("papertab").setAttribute("aria-pressed",paper);
   put("title",paper?"Simulasi langsung":"Uji strategi");
@@ -48,18 +54,19 @@ async function api(path,payload) {
   if(!response.ok) throw Error(result.error || "Data tidak tersedia.");
   return result;
 }
-function chart(values){
-  const lo = Math.min(...values), hi = Math.max(...values);
+function chart(values, id="chart"){
+  const lo = values.reduce((a,b)=>Math.min(a,b)), hi = values.reduce((a,b)=>Math.max(a,b));
   const y = v => hi===lo ? 100 : 174-(v-lo)/(hi-lo)*148;
-  const points = values.map((v,i)=>[i*591/(values.length-1), y(v)]);
+  const width = id==="pnlChart" ? 535 : 591;
+  const points = values.map((v,i)=>[i*width/(values.length-1), y(v)]);
   const path = "M"+points.map(p=>p.join(",")).join(" L");
   const ticks = lo===hi ? [lo] : [hi,(hi+lo)/2,lo];
-  $("chart").innerHTML = `<defs><linearGradient id="shade" x2="0" y2="1"><stop stop-color="#bef288" stop-opacity=".28"/><stop offset="1" stop-color="#bef288" stop-opacity="0"/></linearGradient></defs>
-    ${ticks.map(v=>`<path d="M0 ${y(v)}h595" stroke="#466455"/><text x="687" y="${y(v)+5}" text-anchor="end" font-size="14" fill="#d1e5d6">${yen(v)}</text>`).join("")}
-    <path d="${path} L591 196 L0 196 Z" fill="url(#shade)"/>
-    <path d="M0 ${y(values[0])}h595" stroke="#d9e5db" stroke-dasharray="5 5"/>
+  $(id).innerHTML = `<defs><linearGradient id="shade-${id}" x2="0" y2="1"><stop stop-color="#bef288" stop-opacity=".28"/><stop offset="1" stop-color="#bef288" stop-opacity="0"/></linearGradient></defs>
+    ${ticks.map(v=>`<path d="M0 ${y(v)}h${width+4}" stroke="#466455"/><text x="687" y="${y(v)+5}" text-anchor="end" font-size="14" fill="#d1e5d6">${yen(v)}</text>`).join("")}
+    <path d="${path} L${width} 196 L0 196 Z" fill="url(#shade-${id})"/>
+    <path d="M0 ${y(values[0])}h${width+4}" stroke="#d9e5db" stroke-dasharray="5 5"/>
     <path d="${path}" stroke="#c7f38b" stroke-width="3" stroke-linejoin="round" fill="none"/>
-    <circle cx="591" cy="${points.at(-1)[1]}" r="5" fill="#c7f38b"/>`;
+    <circle cx="${width}" cy="${points.at(-1)[1]}" r="5" fill="#c7f38b"/>`;
 }
 function render(r, params){
   const {trades,curve,balance,start}=r;
@@ -179,11 +186,13 @@ $("check").onclick=async()=>{
     put("diagnostic",readableError(e));
   }finally{busy=false;update();}
 };
+busy=true;
 update();
 (async()=>{
   try {
     const current=await api("current",{});
+    busy=false;
     if(current){tab(true);displaySession(current);update();}
     else request("test");
-  } catch(e){put("error",readableError(e));show("error",true);}
+  } catch(e){busy=false;update();put("error",readableError(e));show("error",true);}
 })();

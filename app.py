@@ -187,6 +187,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/healthz":
             return self.reply({"status": "ok"})
         files = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
+                 "/journal.js": ("journal.js", "text/javascript"),
                  "/style.css": ("style.css", "text/css")}
         if self.path not in files:
             return self.reply({}, code=404)
