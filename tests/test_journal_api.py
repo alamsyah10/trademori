@@ -105,3 +105,18 @@ class JournalApiTests(unittest.TestCase):
         self.assertEqual(self.journal.recent()[0]["strategy_name"], "ema_crossover")
         self.get("?strategy=invalid", 400)
         self.get(".csv?strategy=invalid", 400)
+
+    def test_v03_database_needs_no_migration(self):
+        session = Session(Settings(), self.at)
+        session.finish(self.at, "manual", status="stopped")
+        self.journal.save(session)
+        with self.journal._connect() as db:
+            db.execute("UPDATE sessions SET strategy_config = ?", (json.dumps({
+                "capital": "5000", "step": "0.00001", "fee": "0.0005", "slip": "0.0005",
+                "risk": "0.005", "stop": "0.008", "target": "0.016"
+            }),))
+        self.journal.initialize(self.at)
+        legacy, = self.get("?strategy=opening_range_breakout")["items"]
+        self.assertEqual(legacy["id"], session.journal_id)
+        self.assertNotIn("params", self.get("/" + legacy["id"])["strategy_config"])
+        self.assertEqual(self.get("?strategy=ema_crossover")["stats"]["total"], 0)

@@ -61,7 +61,8 @@ jobs:
           # Exercise the same controls offline, without starting a market worker.
           docker compose exec -T trademori python - <<'PYTHON'
           import app
-          result = app.control("/start", dict(capital=5000, fee="0.05", slip="0.05"))
+          result = app.control("/start", dict(capital=5000, fee="0.05", slip="0.05",
+                                              strategy="ema_crossover", params={"fast": 4}))
           app.control("/stop", {"id": result["id"]})
           assert app.journal.recent()[0]["status"] == "stopped"
           PYTHON
@@ -70,7 +71,7 @@ jobs:
           docker compose up -d --force-recreate --wait --wait-timeout 120
           docker compose exec -T trademori python app.py --history > after.jsonl
           cmp before.jsonl after.jsonl
-      - name: Verify dashboard history after recreation
+      - name: Verify strategy settings and dashboard history after recreation
         run: docker compose exec -T trademori python tests/smoke_journal.py
       - name: Container logs
         if: always()

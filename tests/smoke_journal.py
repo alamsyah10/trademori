@@ -16,13 +16,20 @@ def check(base="http://127.0.0.1:8765"):
     assert 'id="archivetab"' in html and 'src="/journal.js"' in html
     assert get("/journal.js").strip()
     token = re.search(r'<meta name="token" content="([^"]+)">', html)[1]
-    page = json.loads(get("/api/sessions?status=stopped", token))
+    assert 'id="strategy"' in html and 'id="strategyFilter"' in html
+    choices = json.loads(get("/api/strategies", token))
+    assert {s["name"] for s in choices} == {
+        "opening_range_breakout", "ema_crossover", "rsi_reversion", "bollinger_bands"
+    }
+    query = "?status=stopped&strategy=ema_crossover"
+    page = json.loads(get("/api/sessions" + query, token))
     session = page["items"][0]
     assert session["trade_status"] is None and session["net_pnl"] is None
     assert session["final_balance"] == session["initial_balance"]
     detail = json.loads(get("/api/sessions/" + session["id"], token))
+    assert detail["strategy_config"]["params"] == {"fast": 4, "slow": 10}
     assert [e["event_type"] for e in detail["events"]] == ["start", "stopped"]
-    rows = csv.DictReader(StringIO(get("/api/sessions.csv?status=stopped", token)))
+    rows = csv.DictReader(StringIO(get("/api/sessions.csv" + query, token)))
     assert next(rows)["id"] == session["id"]
 
 
