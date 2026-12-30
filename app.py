@@ -20,6 +20,7 @@ from trademori.model import Settings
 from trademori.feed import network_budget, FeedError
 from trademori.paper import Session
 from trademori.storage import Journal
+from trademori.stream import TickerFeed
 from trademori.strategy import select, catalog
 
 ROOT = Path(__file__).parent.resolve()
@@ -75,9 +76,9 @@ def save_paper():
     return True
 
 
-def worker_step():
+def worker_step(stream=None, expected=None):
     with LOCK:
-        if not paper:
+        if not paper or (expected is not None and paper is not expected):
             return
         if not paper.active:
             if paper.saved_events < len(paper.events):
@@ -85,7 +86,7 @@ def worker_step():
             return
         try:
             with network_budget():
-                paper.tick()
+                paper.tick(stream)
         except FeedError as exc:
             paper.connection_error(market.now(), str(exc))
         except Exception:
@@ -95,9 +96,29 @@ def worker_step():
 
 
 def worker(stop):
-    while not stop.is_set():
-        worker_step()
-        stop.wait(10)
+    current, feed = None, None
+    try:
+        while not stop.is_set():
+            with LOCK:
+                candidate = paper if paper and paper.active else None
+            if candidate is not current:
+                if feed:
+                    feed.stop()
+                current = candidate
+                feed = TickerFeed() if candidate else None
+                if feed:
+                    feed.start()
+            if current is not None:
+                worker_step(feed, expected=current)
+            else:
+                # Retry unsaved terminal events; never tick a newly started session via REST.
+                with LOCK:
+                    if paper and not paper.active and paper.saved_events < len(paper.events):
+                        save_paper()
+            stop.wait(1)
+    finally:
+        if feed:
+            feed.stop()
 
 
 def control(action, data):
@@ -122,10 +143,7 @@ def control(action, data):
         elif not paper or owner != data.get("id"):
             raise ValueError("Sesi tidak ditemukan. Mulai kembali.")
         if action == "/stop" and paper.active:
-            if paper.pos and not paper.failure and 0 <= (at-paper.last).total_seconds() < 20:
-                paper.finish(at, "Stop manual (bid terakhir)", paper.last_bid, status="stopped")
-            else:
-                paper.finish(at, "Dihentikan manual", status="stopped")
+            paper.stop_manual(at)
             save_paper()
         return dict(paper.report(), id=owner)
 

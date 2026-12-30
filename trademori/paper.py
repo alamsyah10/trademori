@@ -8,6 +8,7 @@ from .feed import FeedError
 from .model import BARS, STEP
 from .execution import buy, sell
 from .strategy import LAST_SIGNAL, Strategy
+from .stream import MAX_AGE
 
 
 class Session:
@@ -27,6 +28,8 @@ class Session:
         self.entry_position = None
         self.failure = None
         self.retry_since = None
+        self.stream = None
+        self.entry_generation = None
         self.note(at, "Sesi kertas dimulai. Menunggu candle penuh pertama.", "start")
 
     def note(self, at, msg, kind="candle"):
@@ -57,12 +60,19 @@ class Session:
         return self.report()
 
     def report(self):
-        estimate = None
-        if self.pos and self.last_bid:
-            estimate = sell(self.pos, self.last_bid, "", self.last, self.cfg)["net"]
+        feed = (self.stream.snapshot() if self.stream and self.active
+                else dict(source="websocket", state="connecting" if self.active else "idle",
+                          age=None, reconnects=0, message="Menunggu feed." if self.active else "Sesi tidak aktif."))
+        bid = self.last_bid
+        if self.active and self.stream:
+            try:
+                self._check_quote()
+            except FeedError:
+                bid = None
+        estimate = sell(self.pos, bid, "", self.last, self.cfg)["net"] if self.pos and bid else None
         notes = [f"{at:%H:%M:%S}  {msg}" for at, _, msg in reversed(self.events)]
         return dict(**self.strategy.describe(), config=asdict(self.cfg), active=self.active,
-                    notes=notes, bid=self.last_bid,
+                    notes=notes, bid=bid, feed=feed,
                     start=self.start.strftime("%H:%M"), end=self.end.strftime("%H:%M"),
                     updated=self.last.strftime("%H:%M:%S"), count=self.count,
                     position=asdict(self.pos) if self.pos else None, trade=self.trade,
@@ -75,7 +85,7 @@ class Session:
         last = market.exchange_day(cutoff - STEP)
         book = {}
         while day <= last:
-            for bar in market.day_bars(day):
+            for bar in (market.cached_day(day) if self.stream else market.day_bars(day)):
                 if first <= bar.time < cutoff:
                     if bar.time in book:
                         return None
@@ -83,12 +93,42 @@ class Session:
             day += timedelta(days=1)
         return market.closed_window(book, first, self.strategy.warmup + elapsed)
 
-    def tick(self):
+    def _check_quote(self):
+        q = self.stream.quote()
+        if self.pos and q.generation != self.entry_generation:
+            raise FeedError("GMO Coin · WebSocket · ada jeda data saat posisi terbuka.")
+        return q
+
+    def stop_manual(self, at):
+        if self.pos and not self.failure:
+            if self.stream:
+                try:
+                    if not 0 <= (at-self.last).total_seconds() <= MAX_AGE:
+                        raise FeedError("Worker melewatkan pembaruan harga.")
+                    q = self._check_quote()
+                    self.last, self.last_bid = at, q.bid
+                    return self.finish(at, "Stop manual (bid WebSocket)", q.bid, status="stopped")
+                except FeedError as exc:
+                    return self.connection_error(at, str(exc))
+            if 0 <= (at-self.last).total_seconds() < 20:
+                return self.finish(at, "Stop manual (bid terakhir)", self.last_bid, status="stopped")
+        return self.finish(at, "Dihentikan manual", status="stopped")
+
+    def _max_gap(self):
+        if self.stream and self.pos:
+            return MAX_AGE
+        return 150 if self.failure and not self.pos else 45
+
+    def tick(self, stream=None):
         if not self.active:
             return self.report()
+        if stream is not None:
+            self.stream = stream
         at = market.now()
-        if not 0 <= (at-self.last).total_seconds() <= (150 if self.failure and not self.pos else 45):
+        if not 0 <= (at-self.last).total_seconds() <= self._max_gap():
             return self.finish(at, "Koneksi atau jam terputus", status="interrupted")
+        if self.stream:
+            self._check_quote()
         # Fetch candles only for decisions, never replay a missed entry.
         elapsed = (at - self.start - timedelta(seconds=4)) // STEP
         bars = []
@@ -96,14 +136,28 @@ class Session:
             if elapsed != self.count + 1:
                 return self.finish(at, "Candle terlewat", status="interrupted")
             cutoff = self.start + elapsed * STEP
+            if self.stream and (at-cutoff).total_seconds() > 45:
+                return self.finish(at, "Batas waktu sinyal terlewat", status="interrupted")
             bars = self._signal_window(elapsed)
             if bars is None:
                 reason = ("Data pemanasan atau candle sesi tidak lengkap" if self.strategy.warmup
                           else "Data candle belum lengkap")
                 raise FeedError(reason)
-        ask, bid, stamp = market.quotes()
+        triggered = bool(bars and self.strategy.triggered(bars[:self.strategy.warmup], bars[self.strategy.warmup:]))
+        if self.stream:
+            # No REST ticker/status polling. Check market OPEN only before virtual entry.
+            q = self._check_quote()
+            if bars and q.stamp < cutoff and (market.now()-cutoff).total_seconds() <= 45:
+                raise FeedError("Menunggu ticker setelah penutupan candle.")
+            if triggered:
+                market.status()
+                q = self._check_quote()
+            ask, bid, stamp = q.ask, q.bid, q.stamp
+        else:
+            # Explicit offline/legacy callers can supply the existing REST fixture.
+            ask, bid, stamp = market.quotes()
         at = market.now()
-        if not 0 <= (at-self.last).total_seconds() <= (150 if self.failure and not self.pos else 45):
+        if not 0 <= (at-self.last).total_seconds() <= self._max_gap():
             return self.finish(at, "Koneksi atau jam terputus", status="interrupted")
         if self.failure and not 0 <= (at-self.retry_since).total_seconds() < 120:
             return self.finish(at, "Batas waktu koneksi ulang habis", status="interrupted")
@@ -125,10 +179,12 @@ class Session:
                 return self.finish(at, "Kuotasi tidak sesuai dengan waktu sinyal", status="interrupted")
             self.count = elapsed
             n = self.strategy.warmup
-            if self.strategy.triggered(bars[:n], bars[n:]):
+            if triggered:
                 self.pos, reason = buy(at, ask, self.cfg.capital, self.cfg)
                 if not self.pos:
                     return self.finish(at, reason)
+                if self.stream:
+                    self.entry_generation = q.generation
                 self.note(at, f"Beli simulasi {self.pos.units} BTC. Menunggu exit.", "entry")
             elif elapsed == LAST_SIGNAL:
                 return self.finish(at, "Tanpa sinyal")
