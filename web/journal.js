@@ -8,7 +8,6 @@
   const trades = {open: "Terbuka", closed: "Tertutup", unresolved: "Tanpa harga keluar"};
   const money = (value, signed=false) => value == null ? "—" : yen(Number(value), signed);
   const time = value => value ? value.slice(0,19).replace("T"," ") : "—";
-  const strategy = name => name === "opening_range_breakout" ? "Breakout 15 menit" : name;
   const percent = value => fmt(Number(value)*100, 6)+"%";
   const element = (tag, text) => {
     const node = document.createElement(tag);
@@ -28,6 +27,7 @@
 
   function summary(stats) {
     const curve = stats.curve;
+    put("appliedStrategy",applied.strategy ? strategyLabel(applied.strategy) : "SEMUA STRATEGI");
     put("sessionCount",stats.total);
     put("closedCount",stats.closed);
     put("outcomes",[stats.wins,stats.losses,stats.flat].join(" / "));
@@ -51,7 +51,7 @@
     $("sessions").replaceChildren();
     for(const item of data.items) {
       const row = $("sessions").insertRow();
-      const values = [time(item.created_at),strategy(item.strategy_name),states[item.status],
+      const values = [time(item.created_at),strategyLabel(item.strategy_name),states[item.status],
         trades[item.trade_status] || "Tanpa transaksi",money(item.net_pnl,true),money(item.final_balance)];
       for(const value of values) row.insertCell().textContent = value;
       row.cells[4].className = item.net_pnl > 0 ? "plus" : item.net_pnl < 0 ? "minus" : "";
@@ -121,7 +121,10 @@
         ["Alasan",s.end_reason],["Modal awal",money(s.initial_balance)],["Saldo akhir",money(s.final_balance)]
       ]);
       fields("Pengaturan",[
-        ["Strategi",strategy(s.strategy_name)],["Jendela",time(s.window_start)+" – "+time(s.window_end)],
+        ["Strategi",strategyLabel(s.strategy_name)],
+        ...strategyFields(s.strategy_name,cfg.params),
+        ["Pemanasan",(cfg.warmup ?? 0)+" candle"],
+        ["Jendela",time(s.window_start)+" – "+time(s.window_end)],
         ["Fee / slippage per sisi",percent(cfg.fee)+" / "+percent(cfg.slip)],
         ["Risiko",percent(cfg.risk)],["Stop / target",percent(cfg.stop)+" / "+percent(cfg.target)],
         ["Ukuran lot",cfg.step+" BTC"]

@@ -79,13 +79,13 @@ REGISTRY = {
     ),
     "rsi_reversion": Definition(
         "RSI Mean Reversion",
-        "RSI Wilder naik dari atau di bawah ambang ke atas ambang saat candle ditutup.",
+        "RSI Wilder melintasi ambang dari bawah saat candle ditutup.",
         rsi_recovery, WARMUP,
         (Parameter("period", "Periode RSI", 14, 2, 50), Parameter("threshold", "Ambang RSI", 30, 1, 49)),
     ),
     "bollinger_bands": Definition(
         "Bollinger Bands",
-        "Harga penutupan kembali ke atau di atas pita bawah setelah ditutup di bawahnya.",
+        "Setelah ditutup di bawah pita bawah, harga penutupan kembali menyentuh atau melewati pita tersebut.",
         bollinger_reentry, WARMUP,
         (Parameter("period", "Periode", 20, 5, 50), Parameter("deviation", "Deviasi", 2, 1, 4, "0.1")),
     ),

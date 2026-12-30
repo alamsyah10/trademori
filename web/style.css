@@ -37,7 +37,7 @@ th,td{padding:12px 6px;border-bottom:1px solid #e5ebe5}th{color:#6c7e71;font-wei
 
 /* Paper journal */
 #archive { margin-bottom: 48px }
-#filters { display:grid; grid-template-columns:1fr 1fr 1.3fr auto auto; align-items:end; gap:16px; padding:16px 22px }
+#filters { display:grid; grid-template-columns:1fr 1fr 1.2fr 1.2fr auto auto; align-items:end; gap:16px; padding:16px 22px }
 #filters label { margin:0; min-width:0 }
 #filters button, #filters input, #filters select { height:44px; min-width:0 }
 #filters .primary { padding:0 22px }
@@ -70,7 +70,7 @@ th,td{padding:12px 6px;border-bottom:1px solid #e5ebe5}th{color:#6c7e71;font-wei
   nav button { flex:1; padding:9px 3px }
   .overview { grid-template-columns:1fr; gap:0 }
   #filters { grid-template-columns:1fr 1fr; gap:12px; padding:16px }
-  #filters label:nth-child(3) { grid-column:1/-1 }
+  #filters select { text-overflow:ellipsis }
 }
 @media(max-width:600px) {
   #archive dl { font-size:13px }
@@ -91,4 +91,23 @@ th,td{padding:12px 6px;border-bottom:1px solid #e5ebe5}th{color:#6c7e71;font-wei
   #pnlChart text { font-size:22px }
   #pnlChart { margin:12px 0 }
   #archive .hero .chartlabel { font-size:11px }
+}
+
+.strategyBox { background:#f1f6ed; padding:14px; border-radius:13px; margin-top:16px }
+.strategyBox > label { margin:0; color:#255636 }
+#strategy { font-weight:600 }
+#strategyFields label { margin-top:10px }
+#warmup { color:#506956; margin:10px 0 0; font-size:12px }
+.runLabel { color:#def1d2; font-size:14px; font-weight:600; margin-top:16px }
+.runLabel + .metric { margin-top:5px }
+@media(max-width:540px) {
+  #filters label:nth-child(3), #filters label:nth-child(4) { grid-column:1/-1 }
+}
+@media(min-width:731px) {
+  #setup { padding:18px }
+  #setup label { margin-top:11px }
+  #setup .strategyBox > label { margin:0 }
+  #setup input, #setup select { padding:8px 10px; margin-top:4px }
+  #setup .risk { margin:12px 0; padding-top:4px }
+  #setup .risk div { margin:6px 0 }
 }

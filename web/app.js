@@ -6,7 +6,59 @@ const fmt = (n, digits=2) => n.toLocaleString("id-ID", {maximumFractionDigits:di
 const yen = (n, signed=false) => (n<0 ? "−" : signed && n>0 ? "+" : "")+"¥"+fmt(Math.abs(n));
 const pad = n => String(n).padStart(2,"0");
 let paper = false, running = false, busy = false, session = null, timer, journal = [];
-const settings = () => Object.fromEntries(["capital","fee","slip","hour","source","days","end"].map(k=>[k,$(k).value]));
+const strategies = new Map();
+const strategyLabel = name => strategies.get(name)?.label ?? name;
+const strategyFields = (name, params) => (strategies.get(name)?.fields ?? [])
+  .map(field => [field.label,params?.[field.key] ?? field.default]);
+const summaryLabel = r => [strategyLabel(r.strategy),
+  ...strategyFields(r.strategy,r.params).map(([key,value])=>key+" "+fmt(Number(value)))].join(" · ");
+
+function settings(){
+  const values = Object.fromEntries(["capital","fee","slip","hour","source","days","end","strategy"]
+    .map(key=>[key,$(key).value]));
+  values.params = Object.fromEntries([...$("strategyFields").querySelectorAll("input")]
+    .map(input=>[input.name,input.value]));
+  return values;
+}
+
+function configureStrategy(values={}){
+  const spec = strategies.get($("strategy").value);
+  $("strategyFields").replaceChildren();
+  for(const field of spec.fields){
+    const label = document.createElement("label");
+    label.textContent = field.label;
+    const input = document.createElement("input");
+    Object.assign(input,{type:"number",name:field.key,min:field.minimum,max:field.maximum,
+      step:field.step,value:values[field.key] ?? field.default,required:true});
+    label.append(input);
+    $("strategyFields").append(label);
+  }
+  put("rule",spec.description);
+  put("warmup",spec.warmup ? spec.warmup+" candle sebelum sesi · "+spec.warmup*5/60+" jam" :
+      "Rentang awal · 3 candle dalam sesi");
+  put("warmupHelp",spec.warmup ?
+    "Indikator memakai "+spec.warmup+" candle sebelumnya. Untuk CSV, sertakan data pemanasan tanpa jeda." :
+    "Sinyal pertama dapat muncul saat candle keempat ditutup.");
+}
+
+async function initStrategies(){
+  const response = await fetch("/api/strategies",{
+    headers:{"X-Session":document.querySelector('meta[name="token"]').content},
+    signal:AbortSignal.timeout(15000)
+  });
+  if(!response.ok) throw Error("Strategi tidak dapat dimuat. Muat ulang halaman.");
+  for(const spec of await response.json()){
+    strategies.set(spec.name,spec);
+    $("strategy").add(new Option(spec.label,spec.name));
+    $("strategyFilter").add(new Option(spec.label,spec.name));
+  }
+  configureStrategy();
+}
+
+$("strategy").onchange = ()=>configureStrategy();
+function exportTrade(trade, result){
+  return {...trade,strategy:result.strategy,...result.params};
+}
 
 for (let i=6; i<=22; i++) {
   $("hour").add(new Option(pad(i)+":00 – "+pad(i+2)+":00", i, false, i===20));
@@ -70,7 +122,8 @@ function chart(values, id="chart"){
 }
 function render(r, params){
   const {trades,curve,balance,start}=r;
-  journal=trades;
+  journal=trades.map(t=>exportTrade(t,r));
+  put("testStrategy",summaryLabel(r));
   put("dataset", {gmo:"GMO COIN · HISTORIS",csv:"CSV LOKAL",demo:"DEMO · DATA SINTETIS"}[params.source]);
   put("dates",curve[0].day+" — "+curve.at(-1).day+" · "+pad(params.hour)+":00 JST");
   put("balance",yen(balance));
@@ -90,7 +143,8 @@ function render(r, params){
   }
   $("export").disabled=!journal.length;
   const rejected=curve.filter(p=>p.reason.includes("biaya")||p.reason.includes("Lot")).length;
-  put("skips",curve.length+" sesi · "+r.skipped+" data tidak lengkap · "+rejected+" ditolak oleh batas biaya/risiko · "+
+  const gaps = r.missing_warmup ? " ("+r.missing_warmup+" karena pemanasan)" : "";
+  put("skips",curve.length+" sesi · "+r.skipped+" data tidak lengkap"+gaps+" · "+rejected+" ditolak oleh batas biaya/risiko · "+
     (curve.length-r.skipped-rejected-trades.length)+" tanpa sinyal. Jam keluar menunjukkan awal candle 5 menit.");
 }
 $("export").onclick = ()=>save(journal,"trademori-historis.csv");
@@ -104,7 +158,15 @@ function save(journal,filename){
   setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 };
 function displaySession(r){
+  if(session !== r.id){
+    $("strategy").value = r.strategy;
+    configureStrategy(r.params);
+    $("capital").value = r.config.capital;
+    for(const key of ["fee","slip"]) $(key).value = +(r.config[key]*100).toFixed(12);
+  }
   running=r.active; session=r.id;
+  put("paperStrategy",summaryLabel(r));
+  show("paperStrategy",true);
   put("price",r.bid?yen(r.bid):"—");put("clock",r.updated+" JST");
   put("status",running?(r.position?"Posisi virtual terbuka":"Menunggu sinyal · "+r.count+" candle selesai"):r.unresolved?"Posisi belum terselesaikan":"Sesi selesai");
   put("window",r.start+" – "+r.end+" JST");
@@ -113,7 +175,7 @@ function displaySession(r){
     : t ? t.reason+" · "+fmt(t.qty,5)+" BTC · Fee "+yen(t.fees)+" · Hasil bersih "+yen(t.net,true) : "Tidak ada posisi virtual.");
   $("log").replaceChildren(...r.notes.map(n=>{const el=document.createElement("p");el.textContent=n;return el;}));
   show("savepaper",!!t);
-  if(t)$("savepaper").onclick=()=>save([t],"trademori-paper.csv");
+  if(t)$("savepaper").onclick=()=>save([exportTrade(t,r)],"trademori-paper.csv");
   if(r.failure){
     put("status",running?"Mencoba koneksi ulang…":r.unresolved?"Posisi belum terselesaikan":"Sesi berhenti · periksa pesan kesalahan");
     put("error",r.failure);show("error",true);
@@ -150,7 +212,7 @@ async function request(action){
     running=false;
     if(action==="test")show("history",false);
     else {
-      show("savepaper",false);
+      show("savepaper",false);show("paperStrategy",false);
       put("status","Sesi tidak aktif");
       put("position","Tidak ada transaksi riil. Sesi gagal atau dibatalkan tanpa penutupan baru.");
       put("price","—"); put("window",""); put("clock","JST"); if(action==="start")$("log").replaceChildren();
@@ -190,9 +252,14 @@ busy=true;
 update();
 (async()=>{
   try {
+    await initStrategies();
     const current=await api("current",{});
     busy=false;
     if(current){tab(true);displaySession(current);update();}
     else request("test");
-  } catch(e){busy=false;update();put("error",readableError(e));show("error",true);}
+  } catch(e){
+    busy=!strategies.size; update();
+    if(busy) put("submit","Muat ulang halaman");
+    put("error",readableError(e));show("error",true);
+  }
 })();
