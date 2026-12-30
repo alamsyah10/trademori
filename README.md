@@ -6,10 +6,11 @@ A lightweight, local-first algorithmic trading research platform for backtesting
 
 Trademori is a Python research lab for BTC/JPY spot trading. It uses public GMO Coin market data, requires no exchange account or API keys, and has no third-party Python runtime dependencies. The dashboard is currently in Indonesian.
 
-**Simulation only (v0.3.0). Trademori cannot place real orders.**
+**Simulation only (v0.4.0). Trademori cannot place real orders.**
 
 ## Features
 
+- [Four strategies](#strategy-selection) shared by historical and paper sessions.
 - Historical backtesting using public candles, local CSV files, or synthetic demo data.
 - Live paper trading with a backend worker independent of the browser.
 - Risk-based position sizing, modeled fees and slippage, stop loss and take profit.
@@ -103,7 +104,7 @@ and has no recorded sale or final balance.
 ### Session history and analytics
 
 Open **Riwayat & Analitik** to see previous paper sessions, including those from
-v0.2.0. No database migration is required. Select a date range or session status
+v0.2.0. No database migration is required. Select a date range, strategy or session status
 and click **Terapkan**. Dates refer to the session creation time in JST, inclusive
 of both endpoints. Click **Lihat** for settings, fills and the event timeline.
 The journal is a snapshot. Click **Terapkan** again to refresh it. Opening the
@@ -119,6 +120,55 @@ for definitions and edge cases.
 Run one server per database. If a write fails, check disk space and permissions
 before restarting. Pending changes can be lost on shutdown. See the
 [storage and migration guide](docs/DATABASE.md#storage-and-migrations) before upgrading.
+
+## Strategy selection
+
+Choose **Strategi** under **Pengaturan sesi** before running a backtest or
+starting a paper session. The result header identifies the settings used for
+that run. Editing the form only changes the next run. Each run uses one strategy.
+
+| Strategy | Default inputs | Signal at the close of a five-minute candle |
+| --- | --- | --- |
+| Breakout 15 menit | First 3 candles | Close crosses above the initial high and volume beats the previous three-bar average |
+| EMA Crossover | Fast 5, slow 10 | Fast EMA goes from at or below the slow EMA to above it |
+| RSI Mean Reversion | Period 14, threshold 30 | Wilder RSI crosses from at or below the threshold to above it |
+| Bollinger Bands | Period 20, deviation 2 | Close moves from strictly below the lower band to at or above it |
+
+Breakout is the original default. The other three strategies use **60 consecutive
+five-minute candles immediately before each session** to initialize their
+indicators. For a 20:00 JST start, a CSV needs 60 rows from 15:00 through 19:55
+and 24 rows from 20:00 through 21:55. Use positive volume throughout. GMO and
+demo modes obtain the extra data automatically. A historical session with
+incomplete warm-up is skipped. Paper mode uses the existing pre-entry recovery
+rules and never fills a missed signal.
+
+The earliest indicator signal is at the first session close. Breakout first
+checks at the fourth close. All strategies stop looking after the 18th close.
+Backtests enter at the next open. Paper sessions use the observed ask. The
+same sizing, exit and fee rules apply across strategies.
+
+EMA uses a simple mean seed and a smoothing factor of 2/(period + 1). RSI
+uses the mean of the first period of changes, then Wilder smoothing. A flat
+series has RSI 50. The lower band uses the rolling mean minus the specified
+multiple of the population standard deviation. Each close is compared to its
+own band. A fixed warm-up makes results reproducible but can differ from
+charts seeded using a longer market history.
+
+Historical and paper settings accept the following optional fields in
+`POST /test` and `POST /start`. Omitting both selects Breakout.
+Use the dashboard's session header for these requests and `GET /api/strategies`.
+
+| `strategy` | `params` |
+| --- | --- |
+| `opening_range_breakout` | Empty object |
+| `ema_crossover` | Integer `fast` (2–49) and `slow` (3–50), fast below slow |
+| `rsi_reversion` | Integer `period` (2–50) and `threshold` (1–49) |
+| `bollinger_bands` | Integer `period` (5–50), `deviation` (1–4 in 0.1 steps), deviation squared below period minus one |
+
+The catalog returns field labels, bounds, defaults and warm-up requirements.
+The server validates combinations. Unrecognized strategies or fields return
+HTTP 400. The chart and journal describe simulations only. The original
+90-day study below covers Breakout alone.
 
 ## Initial research results
 
@@ -144,8 +194,8 @@ Use **Cek koneksi GMO Coin** on the local dashboard or `python app.py --check` (
 
 - **Demo sintetis** runs a deterministic synthetic path on local startup. The numbers test the software, not the strategy's profitability.
 - **GMO Coin · Historis** downloads public spot candles for 7, 30 or 90 days. Select a final JST date, a two-hour window and click **Jalankan uji**. Leave the date blank for yesterday. Select 90 days ending 2026-12-28, 20:00 JST with unchanged defaults to reproduce the included study if the source still provides the same data. The in-memory cache clears on exit. A failed download aborts the test rather than substituting synthetic data.
-- **Impor CSV lokal** accepts UTF-8, comma separated files up to 5 MB. One row per five-minute candle, timestamp at interval start in JST unless an offset is supplied. Use BTC/JPY spot prices, BTC volume and this exact header. Supply all 24 bars in at least one selected session. The example row is illustrative.
-- **Simulasi langsung** reads public quotes only when you click **Mulai simulasi**. Start just before the desired session, e.g. 19:59 JST for 20:00. Each start creates a fresh virtual balance. The first complete five-minute bar starts at the next five-minute boundary. A signal cannot occur until four bars close. If no signal occurs, the session ends after 90 minutes. The maximum holding window ends two hours from the first bar. This is a rolling session independent of the historical time selector.
+- **Impor CSV lokal** accepts UTF-8, comma separated files up to 5 MB. One row per five-minute candle, timestamp at interval start in JST unless an offset is supplied. Use BTC/JPY spot prices, BTC volume and this exact header. Supply 24 session bars and the selected strategy’s warm-up bars for at least one day. The example row is illustrative.
+- **Simulasi langsung** reads public quotes only when you click **Mulai simulasi**. Start just before the desired session, e.g. 19:59 JST for 20:00. Each start creates a fresh virtual balance. The first complete five-minute bar starts at the next five-minute boundary. See [signal timing](#strategy-selection) for each strategy. If no signal occurs, the session ends after 90 minutes. The maximum holding window ends two hours from the first bar. This is a rolling session independent of the historical time selector.
 
 ```csv
 time,open,high,low,close,volume
@@ -157,7 +207,7 @@ Reopening the browser retrieves the current session while the worker is running.
 ## Experiment design
 
 - Spot symbol `BTC` only. No borrowing, shorting, averaging down, scaling in, daily profit quota or repeated entries. One entry attempt per session.
-- The initial range spans the first three completed five-minute bars. Through bar 18, require a close above the range high following a close at or below it. Volume must exceed the prior three-bar average.
+- For Breakout, the initial range spans the first three completed five-minute bars. Through bar 18, require a close above the range high following a close at or below it. Volume must exceed the prior three-bar average.
 - History buys at the next open plus slippage, exits on a stop, target or final close. If both levels occur in one bar the stop wins, except when the bar opens beyond a level. Adverse opening gaps execute at the open before slippage. The exit timestamp labels the start of the exit bar. Missing or zero-volume bars invalidate the whole window. Missing windows may bias estimates. CSV days with no rows are not counted.
 - Forward paper trading buys at the observed ask and sells on a sampled bid, both with additional adverse slippage. This can miss intrabar moves. There is no exchange-side protection. The history approximation uses trade prices and its slippage setting must also cover the spread.
 - Default fee 0.05% per fill, rounded up to whole JPY; no subsequent rebates modeled. Default adverse slippage 0.05% per side is an assumption. Position size is rounded down to 0.00001 BTC. Stop 0.8% and target 1.6% are price distances from the simulated entry. Net reward/risk is lower after costs. Quantity is limited by cash and a planned stop loss of 0.5% of the lesser of current or starting equity. The initial cap is ¥5,000. Gaps can exceed the planned loss. A trade can be skipped if costs consume the target or no lot fits.
@@ -169,7 +219,7 @@ Reopening the browser retrieves the current session while the worker is running.
 uv run --no-project --python 3.12 python -m unittest discover -s tests -v
 ```
 
-The strategy is a pure function in `trademori/strategy.py`. Sizing and fills live in `execution.py`. The historical runner and forward session use the same signals and cost model. `market.py` and `feed.py` handle public market data and connection diagnostics. The HTTP server binds to loopback by default, serves fixed assets and accepts same-app requests using a per-process token. Do not expose it to the internet.
+Signal functions and the strategy registry live in `trademori/strategy.py`. Indicator calculations live in `trademori/indicators.py`. Sizing and fills live in `execution.py`. The historical runner and forward session use the same signals and cost model. `market.py` and `feed.py` handle public market data and connection diagnostics. The HTTP server binds to loopback by default, serves fixed assets and accepts same-app requests using a per-process token. Do not expose it to the internet.
 
 ## Continuous integration
 
@@ -184,7 +234,7 @@ The second command is a manual live connectivity diagnostic, not a CI requiremen
 
 ## Roadmap
 
-Planned features include multiple strategies, out-of-sample evaluation and side-by-side performance comparisons.
+Planned features include out-of-sample evaluation and side-by-side performance comparisons.
 
 ## Before any live integration
 

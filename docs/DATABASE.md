@@ -153,12 +153,28 @@ events. Reading never triggers restart recovery, a market poll or a trade.
 
 Use the dashboard's `X-Session` header on the same loopback host. The ID in
 the detail URL is the journal ID from the list. It cannot control a simulation.
-Both list and export accept optional `start`, `end` (YYYY-MM-DD) and `status`
+Both list and export accept optional `start`, `end` (YYYY-MM-DD), `status` and `strategy`
 filters. Bounds include both dates and apply to `created_at` in JST, even for
 a trade that closes after midnight. Only the list accepts `page`, starting
 at 1 with 20 rows per page. A page past the end returns the last page.
 An empty selection returns page 1 with no items. Invalid filters return 400,
 missing access returns 403 and unknown IDs return 404.
+
+### Strategy snapshots
+
+The v1 schema also supports v0.4.0. Each new paper session records a stable
+`strategy_name` and stores the validated indicator inputs under `params` in
+`strategy_config`. The existing fee, slippage, capital and risk fields remain at
+the top level. The integer `warmup` counts five-minute candles. Older Breakout
+rows remain readable with empty parameters and zero warm-up. No data rewrite
+is needed.
+
+See [available strategies and inputs](../README.md#strategy-selection).
+For example, `/api/sessions?strategy=ema_crossover&status=completed`
+limits both the table and metrics to completed EMA sessions. The same filters
+work on `/api/sessions.csv`. A strategy filter groups all parameter combinations
+for that strategy. Open session details or inspect the exported configuration
+to distinguish individual parameter sets.
 
 ### Metric definitions
 
