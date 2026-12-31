@@ -1,6 +1,6 @@
-# Menjalankan Trademori 0.4.2 di Windows
+# Menjalankan Trademori 0.5.0 di Windows
 
-Sebelum memperbarui, hentikan simulasi lama dan unduh CSV. Sesi v0.1.x tidak bisa dipindahkan otomatis. Jika menjalankan Python lokal, tekan Ctrl+C di terminal lama. Gunakan folder proyek yang sama. Di halaman baru, pastikan terlihat **0.4.2**.
+Sebelum memperbarui, hentikan simulasi lama dan unduh CSV. Sesi v0.1.x tidak bisa dipindahkan otomatis. Jika menjalankan Python lokal, tekan Ctrl+C di terminal lama. Gunakan folder proyek yang sama. Di halaman baru, pastikan terlihat **0.5.0**.
 
 ## Jika data GMO Coin terputus
 
@@ -41,6 +41,22 @@ Di **Pengaturan sesi**, pilih **Strategi**. Coba dulu **Demo sintetis** untuk me
 Tiga strategi indikator memakai 60 candle sebelum sesi. Untuk sesi 20.00–22.00 JST, siapkan CSV berisi 84 candle dari 15.00 sampai 21.55 JST. Semua candle harus berurutan dan volumenya positif. Demo dan GMO Coin mengambil data pemanasan otomatis. Tidak perlu menunggu lima jam setelah menekan **Mulai simulasi**.
 
 Pada simulasi langsung, indikator dapat memberi sinyal sejak penutupan candle pertama. Parameter dikunci selama sesi aktif. Untuk memeriksa koneksi, gunakan **Lihat** di riwayat. Hasil demo memakai harga buatan.
+
+## Membandingkan strategi (v0.5.0)
+
+1. Buka **Uji historis**. Pilih **Demo sintetis** terlebih dahulu.
+2. Tentukan jam sesi, modal virtual, fee dan slippage. Klik **Bandingkan semua strategi**.
+3. Empat strategi diuji dengan parameter bawaan. Parameter yang sedang diedit
+   pada form hanya digunakan oleh tombol **Jalankan uji** dan **Mulai simulasi**.
+4. Periksa jumlah sesi valid, P&L bersih, jumlah transaksi, drawdown, profit factor,
+   rata-rata hasil per transaksi, dan skenario slippage dua kali lipat.
+5. Pilih GMO Coin untuk riset historis 7, 30 atau 90 hari. Perbandingan memuat
+   histori sekali, tetap menggunakan pembatas REST dan cache yang sudah ada.
+6. Unduh CSV untuk menyimpan laporan. Hasil perbandingan tidak ditulis ke jurnal
+   simulasi langsung. Paruh awal dan akhir memakai modal awal masing-masing;
+   ini pemeriksaan deskriptif, bukan validasi terhadap data yang belum terlihat.
+
+Lihat [metodologi](docs/STRATEGY_COMPARISON.md). Data demo hanya untuk menguji aplikasi.
 
 ## Memeriksa riwayat simulasi
 

@@ -15,7 +15,7 @@ import threading
 from urllib.parse import parse_qsl
 import webbrowser
 
-from trademori import analytics, backtest, market
+from trademori import analytics, backtest, comparison, market
 from trademori.model import Settings
 from trademori.feed import network_budget, FeedError
 from trademori.paper import Session
@@ -39,28 +39,41 @@ def encode(x):
     return float(x) if isinstance(x, Decimal) else str(x)
 
 
-def history(data):
-    cfg = Settings.form(data)
-    strategy = select(data)
+def historical_inputs(data, warmup):
     hour = int(data["hour"])
     if not 6 <= hour <= 22:
         raise ValueError("Jam awal harus antara 06 dan 22 JST.")
     source = data["source"]
     days = None
     if source == "demo":
-        bars = market.demo(hour, strategy.warmup)
+        bars = market.demo(hour, warmup)
     elif source == "csv":
         bars = market.from_csv(data["csv"])
     elif source == "gmo":
         last = date.fromisoformat(data["end"]) if data.get("end") else market.now().date()-timedelta(days=1)
-        bars, days = market.history(int(data["days"]), last, hour=hour, warmup=strategy.warmup)
+        bars, days = market.history(int(data["days"]), last, hour=hour, warmup=warmup)
     else:
         raise ValueError("Sumber data tidak didukung.")
+    return bars, hour, days
+
+
+def history(data):
+    cfg = Settings.form(data)
+    strategy = select(data)
+    bars, hour, days = historical_inputs(data, strategy.warmup)
     result = backtest.simulate(bars, hour, cfg, days, strategy=strategy)
     result.update(strategy.describe())
     stress = replace(cfg, slip=cfg.slip * 2)
     result["stress"] = backtest.simulate(bars, hour, stress, days, strategy=strategy)["balance"] - cfg.capital
     return result
+
+
+def compare_history(data):
+    cfg = Settings.form(data)
+    warmup = max(rule.warmup for rule in comparison.default_strategies())
+    bars, hour, days = historical_inputs(data, warmup)
+    result = comparison.compare(bars, hour, cfg, days)
+    return dict(result, source=data["source"])
 
 
 def save_paper():
@@ -254,6 +267,8 @@ class Handler(BaseHTTPRequestHandler):
                 result = check_websocket()
             elif self.path == "/test":
                 result = history(data)
+            elif self.path == "/compare":
+                result = compare_history(data)
             elif self.path in ("/start","/tick","/stop","/current"):
                 result = control(self.path, data)
             else:

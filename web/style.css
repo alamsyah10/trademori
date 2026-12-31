@@ -114,3 +114,15 @@ th,td{padding:12px 6px;border-bottom:1px solid #e5ebe5}th{color:#6c7e71;font-wei
 
 #feedStatus,#feedDetail{color:#d6e6db;font-size:12px;line-height:1.5}
 #feedDetail{margin-top:4px}
+
+#compareButton{padding:11px 8px;width:100%;margin-top:10px;border-radius:11px;border:1px solid #b4cabb;color:#315f44;font-size:14px}
+#compareGaps,#compareCosts{color:#d6e6db}
+.comparison .scroll{max-height:none}
+.comparison table{min-width:650px}
+.comparison th,.comparison td{padding:10px 9px;text-align:right}
+.comparison th:first-child{text-align:left;position:sticky;left:0;z-index:1;background:white;white-space:normal;min-width:130px}
+.comparison thead th{white-space:normal;vertical-align:top;min-width:125px;position:static;color:#254e38;font-weight:700}
+.comparison thead th:first-child{position:sticky}
+.comparison th small{display:block;margin-top:5px;font-size:11px;font-weight:450;color:#66766c}
+.comparison tbody tr:first-child{background:#f1f6ed;font-weight:700}
+.comparison tbody tr:first-child th{background:#f1f6ed}
