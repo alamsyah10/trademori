@@ -207,3 +207,38 @@ state retain their existing meaning. The dashboard freezes the final detailed
 feed status in memory. The compact summary is visible in **Lihat** even after a
 server restart. An abrupt process exit may prevent this summary from being saved.
 No schema migration is required.
+
+## v0.9 additions
+
+Schema 2 adds the persistent risk audit. Schema 3 adds shadow fills. Both migrations
+run at server startup. Older journal rows have no inferred snapshots or decisions.
+
+```mermaid
+erDiagram
+    sessions ||--o| trades : contains
+    sessions ||--o{ session_events : records
+    sessions o|--o{ risk_events : reviews
+    trades ||--o{ shadow_orders : models
+    risk_events {
+        INTEGER id PK
+        TEXT at
+        TEXT action
+        TEXT session_id FK
+        TEXT note
+    }
+    shadow_orders {
+        TEXT session_id PK,FK
+        TEXT side PK
+        TEXT quote_at
+        TEXT requested
+        TEXT filled
+        TEXT state
+        TEXT detail
+    }
+```
+
+The last halt/resume event controls new sessions. Review retains the original
+unresolved row. Decision events use session_events. Shadow detail holds local
+level fills and costs. Do not add these results to realized paper P&L.
+The independent research.db holds candles(day, payload) and experiments(id, at,
+report). Back it up separately when the research CLI is idle.

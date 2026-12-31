@@ -115,7 +115,7 @@ def public(path):
     if label == "klines":
         label += " " + path[-8:]
     prefix = "GMO Coin · " + label + " · "
-    req = Request(BASE + path, headers={"User-Agent": "Trademori/0.4.2", "Accept":"application/json",
+    req = Request(BASE + path, headers={"User-Agent": "Trademori/0.9.0", "Accept":"application/json",
                                         "Cache-Control":"no-cache"})
     for i in range(2):
         try:
