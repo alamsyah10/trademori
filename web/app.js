@@ -53,6 +53,7 @@ async function initStrategies(){
     $("strategy").add(new Option(spec.label,spec.name));
     $("strategyFilter").add(new Option(spec.label,spec.name));
   }
+  $("strategyFilter").add(new Option("Adaptif","adaptive"));
   configureStrategy();
 }
 
@@ -240,8 +241,11 @@ function save(journal,filename){
 };
 function displaySession(r){
   if(session !== r.id){
-    $("strategy").value = r.strategy;
-    configureStrategy(r.params);
+    $("useAdaptive").checked = r.strategy==="adaptive";
+    if(!$("useAdaptive").checked){
+      $("strategy").value = r.strategy;
+      configureStrategy(r.params);
+    }
     $("capital").value = r.config.capital;
     for(const key of ["fee","slip"]) $(key).value = +(r.config[key]*100).toFixed(12);
   }

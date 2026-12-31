@@ -109,3 +109,36 @@ class Protocol(unittest.TestCase):
                 app.control('/stop',started)
                 app.worker_step()
                 self.assertFalse(app.paper.active)
+
+    def test_adaptive_paper_depth_gate(self):
+        from unittest.mock import patch, Mock
+        from trademori.paper import Session
+        from trademori.adaptive import AdaptivePaper
+        from trademori.stream import Quote
+        from trademori.model import Settings
+        b = candles()
+        at = b[61].time + timedelta(seconds=5)
+        for qty, allowed in [(1,False),(3,True)]:
+            with self.subTest(qty=qty):
+                s = Session(Settings(), b[60].time-timedelta(seconds=1),AdaptivePaper())
+                s.last = at-timedelta(seconds=1)
+                stream = Mock()
+                stream.snapshot.return_value = {}
+                ask, bid = D(10000100),D(10000000)
+                stream.quote.return_value = Quote(ask,bid,at,1,0,((ask,D(2)),),((bid,D(qty)),))
+                ctx = dict(choice='breakout',state='up',adx=D(25),atr=D(50000))
+                with patch('trademori.market.now',return_value=at), patch('trademori.market.status'), \
+                        patch.object(s,'_signal_window',return_value=b[:61]), \
+                        patch('trademori.adaptive.signal',return_value=ctx):
+                    s.tick(stream)
+                self.assertEqual(s.pos is not None, allowed)
+                self.assertIn('imbalance',s.decision)
+                if allowed:
+                    self.assertEqual(s.cfg.stop,D('.01'))
+
+    def test_session_lengths(self):
+        bars = candles(156)
+        book = {b.time:b for b in bars}
+        for duration in (2,4,8):
+            report = v.benchmark(book,[bars[0].time.date()],[8],costs.ResearchSettings(),duration)
+            self.assertEqual(report['rows'][0]['trades'],0)

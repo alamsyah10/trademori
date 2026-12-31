@@ -36,7 +36,7 @@ def filters(start="", end="", status="", strategy=""):
         clauses.append("s.status = ?")
         args.append(status)
     if strategy:
-        if strategy not in REGISTRY:
+        if strategy != "adaptive" and strategy not in REGISTRY:
             raise ValueError("Strategi tidak dikenal.")
         clauses.append("s.strategy_name = ?")
         args.append(strategy)

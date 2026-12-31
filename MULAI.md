@@ -1,6 +1,6 @@
-# Menjalankan Trademori 0.9.1 di Windows
+# Menjalankan Trademori 0.9.9 di Windows
 
-Sebelum memperbarui, hentikan simulasi lama dan unduh CSV. Sesi v0.1.x tidak bisa dipindahkan otomatis. Jika menjalankan Python lokal, tekan Ctrl+C di terminal lama. Gunakan folder proyek yang sama. Di halaman baru, pastikan terlihat **0.9.1**.
+Sebelum memperbarui, hentikan simulasi lama dan unduh CSV. Sesi v0.1.x tidak bisa dipindahkan otomatis. Jika menjalankan Python lokal, tekan Ctrl+C di terminal lama. Gunakan folder proyek yang sama. Di halaman baru, pastikan terlihat **0.9.9**.
 
 ## Jika data GMO Coin terputus
 
@@ -96,3 +96,7 @@ Server tetap khusus simulasi. Jangan masukkan kredensial ke dashboard.
 
 Buka tab Research Lab untuk membaca JSON v0.9.0 atau menjalankan riset baru.
 Ikuti [panduan eksperimen](docs/RESEARCH_LAB.md).
+
+Baca [panduan uji adaptif](docs/ADAPTIVE.md) untuk validasi, pemantauan
+dan rangkaian sesi. Perintah `python -m trademori.gateway` hanya menunjukkan
+status kunci. Tidak ada mode uang asli.

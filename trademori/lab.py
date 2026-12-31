@@ -97,6 +97,8 @@ def _work(args):
             message = "Riset gagal. Periksa cache, rentang, snapshot atau koneksi. Jalankan ulang jika unduhan terputus."
             if b"Cache incomplete" in job.stderr:
                 message = "Cache belum lengkap. Unduh rentang dengan jam yang sama dahulu."
+            elif b"Tidak ada tanggal bersama" in job.stderr:
+                message = "Tidak ada tanggal bersama. Kurangi durasi atau jumlah jam."
             elif b"Tidak ada fold" in job.stderr:
                 message = "Tidak ada periode lengkap. Periksa hasil audit."
             result = dict(status="error", message=message)
