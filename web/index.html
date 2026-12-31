@@ -196,7 +196,15 @@
 <button value="audit">Audit cache</button><button class="primary" value="run">Jalankan riset →</button>
 </div>
 <p class="fine">Unduh saat cache belum lengkap. Setiap eksperimen memakai data lokal. Jangan jalankan CLI riset bersamaan. Snapshot menerapkan fee taker dan ukuran saat pengambilan.</p>
+<fieldset><legend>Validasi strategi tetap · hanya tanggal bersama</legend>
+<label>Strategi <select name="mode"><option value="adaptive">Adaptif</option><option value="pullback">Trend Pullback</option><option value="vwap">VWAP</option><option value="breakout">Volume Breakout</option></select></label>
+<label>Durasi <select name="duration"><option>2</option><option>4</option><option>8</option></select> jam</label>
+<p>Tanpa optimasi atau latihan. Hari cadangan dikecualikan. Modal diatur ulang per sesi.</p>
+<button value="bench">Uji adaptif</button></fieldset>
 </form></details>
+<div id="benchBox" hidden><h3>Validasi terpisah dari eksperimen tersimpan</h3>
+<p id="benchTitle"></p><div id="benchTable"></div>
+<button id="benchDownload">Unduh JSON validasi</button></div>
 <p id="labMsg" role="status" class="note">Pilih eksperimen atau buka JSON lokal.</p>
 <div id="labAudit"></div>
 <div id="labReport" hidden>

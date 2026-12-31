@@ -142,6 +142,18 @@
       msg("Proses "+s.action+" sedang berjalan. Kamu bisa kembali ke tab ini nanti.");
       poll=setTimeout(()=>check().catch(fail),1500);
     }else if(s.status==="error")msg(s.message,true);
+    else if(s.bench){
+      const b=s.bench;
+      put("benchTitle",b.mode+" · "+b.duration+" jam · "+b.days.length+" tanggal bersama · ¥ per hasil");
+      table($("benchTable"),["JST","Transaksi","Menang","Tanpa biaya","Fee","Slippage","Spread","Tick","Bersih"],
+        b.rows.map(r=>[r.hour,r.trades,r.wins,...["zero_cost","fees","slip_cost","spread_cost","tick_cost","net"].map(k=>money(r[k]))]));
+      $("benchDownload").onclick=()=>{
+        const a=document.createElement("a");
+        a.href=URL.createObjectURL(new Blob([JSON.stringify(b)],{type:"application/json"}));
+        a.download="trademori-validation.json"; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+      };
+      show("benchBox",true);msg("Validasi selesai. Unduh hasil sebelum memulai pekerjaan berikutnya.");
+    }
     else if(s.audit){quality($("labAudit"),s.audit);msg("Audit terakhir selesai. Buka rincian tiap jam.");}
     else if(!initial && s.status==="done"){
       await refresh(s.action==="run"?s.id:null);
@@ -153,6 +165,8 @@
   form.onsubmit=async e=>{
     e.preventDefault();
     const a=Object.fromEntries(new FormData(form));
+    show("benchBox",false);
+    a.duration=Number(a.duration);
     a.action=e.submitter.value;
     a.hours=a.hours.split(",").map(Number);
     for(const k of ["train","test","reserve","minimum","days"]) a[k]=Number(a[k]);

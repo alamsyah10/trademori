@@ -117,7 +117,7 @@ def evaluate(bars, days, hour, cfg, train=60, test=30, *, optimize=False, minimu
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("action", choices=["fetch", "run", "audit", "list", "show", "rules-fetch", "rules-list"])
+    p.add_argument("action", choices=["bench", "fetch", "run", "audit", "list", "show", "rules-fetch", "rules-list"])
     p.add_argument("--end", type=date.fromisoformat, default=market.exchange_day(market.now()-timedelta(minutes=1))-DAY)
     p.add_argument("--days", type=int, default=365)
     p.add_argument("--hours", type=int, nargs="+", default=[20])
@@ -133,6 +133,8 @@ def main():
     p.add_argument("--optimize", action="store_true")
     p.add_argument("--min-trades", type=int, default=1)
     p.add_argument("--reserve", type=int, default=0)
+    p.add_argument("--duration", type=int, choices=[2,4,8], default=2)
+    p.add_argument("--mode", choices=["adaptive","vwap","pullback","breakout"], default="adaptive")
     a = p.parse_args()
     DATA.mkdir(exist_ok=True)
     with closing(sqlite3.connect(DATA/"research.db")) as db:
@@ -178,6 +180,15 @@ def main():
             return
         if absent:
             p.error("Cache incomplete. Run fetch with the same range and hours.")
+        if a.action == "bench":
+            from .validation import benchmark
+            if not 0 <= a.reserve < len(days) or len(set(a.hours)) != len(a.hours):
+                p.error("Invalid reserve or duplicate hours")
+            result = benchmark(index_bars(bars), days[:len(days)-a.reserve], a.hours, cfg, a.duration, a.mode)
+            result.update(settings=vars(a), execution=asdict(cfg), rules=rules,
+                          version="0.9.9", data_sha256=sha256("".join(r[1] for r in rows).encode()).hexdigest())
+            print(json.dumps(result,default=str))
+            return
         report = dict(version="0.9.1", settings=vars(a), execution=asdict(cfg), market_rules=rules, data_sha256=sha256(
             "".join(r[1] for r in rows).encode()).hexdigest(),
             strategies=[s.describe() for s in default_strategies()],

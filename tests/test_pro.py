@@ -50,3 +50,22 @@ class Protocol(unittest.TestCase):
             self.assertEqual(signal(bars)['choice'],'breakout')
             self.assertEqual(signal(bars,'pullback')['choice'],'pullback')
             self.assertEqual(signal(bars,'vwap')['choice'],'cash')
+
+    def test_fixed(self):
+        from unittest.mock import patch
+        bars = candles()
+        cfg = costs.ResearchSettings()
+        with patch('trademori.adaptive.signal',return_value=dict(choice='vwap',atr=D(50000))):
+            t = v.day_trade(bars,cfg,'adaptive')
+        self.assertEqual(t['entered'],'08:05')
+        self.assertEqual(t['stop_fraction'],D('.01'))
+        self.assertLess(t['net'],0)
+        self.assertEqual(t['zero_cost'],0)
+
+    def test_trail(self):
+        from trademori.adaptive import trail
+        cfg = costs.ResearchSettings()
+        p,_ = execution.buy(datetime.now(),D(10000000),cfg.capital,cfg)
+        high = trail(p,p.entry*D('1.01'),cfg)
+        self.assertGreaterEqual(high.stop,p.entry)
+        self.assertEqual(trail(high,p.entry,cfg),high)

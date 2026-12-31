@@ -40,7 +40,7 @@ def catalog(ident=None):
 
 def command(data):
     action = data.get("action")
-    if action not in ("fetch","audit","run","rules-fetch"):
+    if action not in ("fetch","audit","run","rules-fetch","bench"):
         raise ValueError("Aksi riset tidak dikenal")
     args = [sys.executable, "-m", "trademori.research", action]
     if action == "rules-fetch":
@@ -60,10 +60,16 @@ def command(data):
             end < date(2021,4,15)+timedelta(days=days-1+int(min(hours)<11))):
         raise ValueError("Gunakan hari bursa lengkap sejak 15 April 2021")
     args += ["--days",str(days),"--end",str(end),"--hours",*map(str,hours)]
-    if action != "run":
+    if action not in ("run","bench"):
         return args
     train, test, reserve = integer("train",10,365), integer("test",7,180), integer("reserve",0,365)
-    if train+test+reserve > days:
+    if action == "bench":
+        mode = data.get("mode","adaptive")
+        duration = integer("duration",2,8)
+        if mode not in ("adaptive","vwap","pullback","breakout") or duration not in (2,4,8) or reserve >= days:
+            raise ValueError("Mode, durasi atau cadangan tidak valid")
+        args += ["--mode",mode,"--duration",str(duration)]
+    elif train+test+reserve > days:
         raise ValueError("Rentang lebih pendek dari latihan + uji + cadangan")
     args += ["--train",str(train),"--test",str(test),"--reserve",str(reserve),
              "--min-trades",str(integer("minimum",1,365))]
@@ -99,7 +105,9 @@ def _work(args):
         else:
             payload = json.loads(job.stdout)
             result = dict(status="done", message="Selesai.", action=args[3])
-            if args[3] == "audit":
+            if args[3] == "bench":
+                result["bench"] = payload
+            elif args[3] == "audit":
                 result["audit"] = payload["results"]
             else:
                 result["id"] = payload["id"]

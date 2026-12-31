@@ -25,3 +25,17 @@ def signal(bars, mode='adaptive'):
     if mode not in ('adaptive',choice):
         choice = 'cash'
     return dict(ctx, choice=choice, vwap=vwap)
+
+
+def dynamic(cfg, ctx, price):
+    from dataclasses import replace
+    distance = max(D('.004'), min(D('.02'), 2*ctx['atr']/price))
+    return replace(cfg, stop=distance, target=2*distance)
+
+
+def trail(pos, price, cfg):
+    from dataclasses import replace
+    if price < pos.entry*(1+cfg.stop):
+        return pos
+    # Entry-level floor before fees. Never widen an existing stop.
+    return replace(pos,stop=max(pos.stop,pos.entry,price-pos.entry*cfg.stop))
