@@ -85,3 +85,27 @@ class Protocol(unittest.TestCase):
                 record(p,'session',q)
             with closing(sqlite3.connect(p)) as db:
                 self.assertEqual(db.execute('SELECT count(*) FROM samples').fetchone()[0],1)
+
+    def test_series(self):
+        import app
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        from unittest.mock import patch
+        from trademori.storage import Journal
+        with TemporaryDirectory() as root:
+            j = Journal(Path(root)/'sim.db')
+            now = datetime(2026,1,5,11)
+            j.initialize(now)
+            with patch.multiple(app,journal=j,paper=None,owner=None), patch.object(app.market,'now',return_value=now):
+                cfg = dict(capital=5000,fee='.05',slip='.05',adaptive=True,cycles=2)
+                with self.assertRaises(ValueError):
+                    app.control('/start',dict(cfg,cycles=13))
+                started = app.control('/start',cfg)
+                prev = app.paper
+                with patch.object(prev,'tick',side_effect=lambda s:prev.finish(now,'Tanpa sinyal')):
+                    app.worker_step()
+                self.assertIsNot(prev,app.paper)
+                self.assertEqual(app.paper.remaining,1)
+                app.control('/stop',started)
+                app.worker_step()
+                self.assertFalse(app.paper.active)

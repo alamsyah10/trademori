@@ -94,7 +94,20 @@ def save_paper():
     return True
 
 
+def new_paper(cfg, at, rule, remaining):
+    if type(remaining) is not int or not 1 <= remaining <= 12:
+        raise ValueError("Jumlah sesi harus 1 sampai 12")
+    candidate = Session(cfg, at, rule)
+    candidate.remaining = remaining
+    candidate.check_entry = journal.check_entry
+    if rule.name == "adaptive":
+        candidate.depth_path = journal.path.with_name("depth.db")
+    journal.save(candidate)
+    return candidate
+
+
 def worker_step(stream=None, expected=None):
+    global paper
     with LOCK:
         if not paper or (expected is not None and paper is not expected):
             return
@@ -109,12 +122,22 @@ def worker_step(stream=None, expected=None):
                     paper.stop_manual(market.now())
                 else:
                     paper.tick(stream)
+                    if (paper.active and paper.depth_path and stream and
+                            (paper.sample_at is None or (paper.last-paper.sample_at).total_seconds() >= 10)):
+                        from trademori.depth import record
+                        paper.imbalance = record(paper.depth_path, paper.journal_id, stream.quote())
+                        paper.sample_at = paper.last
         except FeedError as exc:
             paper.connection_error(market.now(), str(exc))
         except Exception:
             logging.exception("Paper worker failed")
             paper.finish(market.now(), "Kesalahan internal worker", status="interrupted")
-        save_paper()
+        if (save_paper() and paper.status == "completed" and not paper.pos
+                and paper.remaining > 1 and not paper.failure):
+            try:
+                paper = new_paper(paper.base_cfg, market.now(), paper.strategy, paper.remaining-1)
+            except (ValueError, sqlite3.Error) as exc:
+                paper.failure = "Rangkaian berhenti · "+str(exc)
 
 
 def worker(stop):
@@ -158,10 +181,10 @@ def control(action, data):
                 raise ValueError("Sesi masih aktif atau posisi belum terselesaikan. Periksa sesi sebelumnya.")
             if paper and not save_paper():
                 raise ValueError(STORAGE_ERROR)
-            candidate = Session(Settings.form(data), at, select(data))
+            from trademori.adaptive import AdaptivePaper
+            rule = AdaptivePaper() if data.get("adaptive") is True else select(data)
             try:
-                candidate.check_entry = journal.check_entry
-                journal.save(candidate)
+                candidate = new_paper(Settings.form(data), at, rule, data.get("cycles", 1))
             except sqlite3.Error as exc:
                 logging.exception("Could not start paper journal")
                 raise ValueError("Gagal memulai sesi. Periksa database SQLite.") from exc

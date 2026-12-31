@@ -39,3 +39,15 @@ def trail(pos, price, cfg):
         return pos
     # Entry-level floor before fees. Never widen an existing stop.
     return replace(pos,stop=max(pos.stop,pos.entry,price-pos.entry*cfg.stop))
+
+
+class AdaptivePaper:
+    name = 'adaptive'
+    warmup = 60
+    params = {}
+
+    def describe(self):
+        return dict(strategy=self.name, warmup=self.warmup, params={})
+
+    def triggered(self, prior, closed):
+        return signal((prior+closed)[-60:])['choice'] != 'cash'

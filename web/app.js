@@ -79,6 +79,9 @@ function update(){
   $("archivetab").disabled = busy && !running;
   put("papertab",running ? "● Simulasi langsung" : "Simulasi langsung");
   show("submit",!running);
+  show("seriesPanel",paper);
+  $("cycles").disabled=!paper||running||busy;
+  put("stopPlan",paper && $("useAdaptive").checked?"ATR · trailing":"−0,8% / +1,6%");
   show("paperLimits",paper);
   show("stop",running);
   $("stop").disabled = busy;
@@ -264,7 +267,8 @@ function displaySession(r){
     feed.retry_in!=null?"Reconnect dalam "+fmt(feed.retry_in,1)+" dtk":null,
     quality!=="fresh"&&!last?feed.message:null,
     last&&feed.last_error?feed.last_error:null].filter(v=>v!=null).join(" · ") : "");
-  put("paperStrategy",summaryLabel(r));
+  put("paperStrategy",summaryLabel(r)+(r.active?" · Sisa termasuk sekarang "+(r.remaining||1):"")+
+      (r.imbalance==null?"":" · Imbalance "+fmt(r.imbalance,3)));
   show("paperStrategy",true);
   put("price",r.bid?yen(r.bid):"—");put("clock",r.updated+" JST");
   put("status",running?(r.position?"Posisi virtual terbuka":"Menunggu sinyal · "+r.count+" candle selesai"):r.unresolved?"Posisi belum terselesaikan":"Sesi selesai");
@@ -305,6 +309,10 @@ async function request(action){
         historicalView="single";show("history",true);
       }
     }else{
+      if(action==="start"){
+        params.adaptive=$("useAdaptive").checked;
+        params.cycles=Number($("cycles").value);
+      }
       displaySession(await api(action,{...params,id:session}));
     }
   }catch(e){

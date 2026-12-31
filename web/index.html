@@ -22,6 +22,11 @@
   <div id="strategyFields" class="row"></div>
   <p id="warmup" role="status"></p>
 </div>
+<div id="seriesPanel" hidden>
+<label><input type="checkbox" id="useAdaptive"> Gunakan Adaptif + order book sebagai pengganti strategi di atas</label>
+<label>Jumlah sesi berurutan<input id="cycles" type="number" value="1" min="1" max="12"></label>
+<p class="fine">Modal virtual diatur ulang tiap sesi. Berhenti saat ada gangguan, batas risiko, atau stop manual.</p>
+</div>
 <div id="backsettings">
 <label>Data pasar<select id="source"><option value="demo">Demo sintetis · 30 hari</option><option value="gmo">GMO Coin · Historis</option><option value="csv">Impor CSV lokal</option></select></label>
 <div id="gmosettings" hidden><label>Periode<select id="days"><option value="7">7 hari</option><option value="30">30 hari</option><option value="90">90 hari</option></select></label><label>Hari terakhir (default kemarin)<input type="date" id="end"></label></div>
@@ -32,7 +37,7 @@
 <div class="row"><label>Fee per sisi (%)<input type="number" id="fee" value="0.05" min="0" max="5" step="0.001" required></label>
 <label>Slippage (%)<input type="number" id="slip" value="0.05" min="0" max="5" step="0.001" required></label></div>
 </fieldset>
-<div class="risk"><div>Risiko terencana <b id="risk"></b></div><div>Stop / target harga <b>−0,8% / +1,6%</b></div><div>Batas transaksi <b>1 per sesi</b></div></div>
+<div class="risk"><div>Risiko terencana <b id="risk"></b></div><div>Stop / target harga <b id="stopPlan">−0,8% / +1,6%</b></div><div>Batas transaksi <b>1 per sesi</b></div></div>
 <button class="primary" id="submit">Jalankan uji →</button>
 <button id="compareButton" type="button">Bandingkan semua strategi</button>
 <button class="stop" id="stop" type="button" hidden>Hentikan simulasi</button>
