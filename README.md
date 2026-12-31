@@ -1,12 +1,14 @@
 # Trademori
 
+[Adaptive paper and research guide](docs/ADAPTIVE.md) · 0.9.9 · Exchange submission locked.
+
 [![CI](https://github.com/alamsyah10/trademori/actions/workflows/ci.yml/badge.svg)](https://github.com/alamsyah10/trademori/actions/workflows/ci.yml)
 
 A lightweight, local-first algorithmic trading research platform for backtesting, paper trading, and strategy evaluation.
 
 Trademori is a Python research lab for BTC/JPY spot trading. It uses public GMO Coin market data, requires no exchange account or API keys, and uses a pinned WebSocket client for its public spot order book subscription. The dashboard is currently in Indonesian.
 
-**Simulation only (v0.9.1). Trademori cannot place real orders.**
+**Simulation only (v0.9.9). Trademori cannot place real orders.**
 
 [Research Lab](docs/RESEARCH_LAB.md) supports local JSON reports, candle audits, cost assumptions and walk-forward evaluation.
 

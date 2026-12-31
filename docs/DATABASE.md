@@ -252,3 +252,14 @@ menyimpan setiap pengambilan aturan publik BTC. Laporan baru memuat salinan
 aturan yang digunakan, asumsi biaya, hash data dan hasil tiap periode.
 Katalog dapat membaca database lama tanpa membuat tabel. Perintah riset
 menginisialisasi tabel yang belum ada. Skema jurnal simulasi tetap sama.
+
+## v0.9.9
+
+Skema jurnal tetap versi 3. Simulasi adaptif menyimpan sampel di
+`data/depth.db`, tabel `samples(session, stamp, generation, imbalance, levels)`.
+Pasangan session dan stamp unik. Data kedalaman menyimpan lima level tiap sisi,
+maksimum 25.000 sampel. Kegagalan penulisan menghentikan sesi adaptif.
+Backup ops hanya mencakup jurnal utama. Salin database tambahan saat aplikasi
+berhenti jika diperlukan. Validasi adaptif berada di memori hingga pekerjaan
+berikutnya atau restart. Ekspor JSON secara terpisah.
+Tabel intents dan executions hanya digunakan dalam simulasi adapter offline.

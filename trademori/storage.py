@@ -99,7 +99,7 @@ class Journal:
                 INSERT INTO sessions(id, strategy_name, strategy_config, initial_balance,
                     created_at, window_start, window_end, status, ended_at, end_reason, final_balance)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(id) DO UPDATE SET status = excluded.status,
+                ON CONFLICT(id) DO UPDATE SET status = excluded.status, strategy_config = excluded.strategy_config,
                     ended_at = excluded.ended_at, end_reason = excluded.end_reason,
                     final_balance = excluded.final_balance
             """, (sid, session.strategy.name, json.dumps(config, default=str), str(session.cfg.capital),

@@ -13,6 +13,11 @@ from .stream import MAX_AGE
 
 class Session:
     def __init__(self, cfg, at, strategy=Strategy()):
+        self.remaining = 1
+        self.base_cfg = cfg
+        self.depth_path = None
+        self.sample_at = None
+        self.imbalance = None
         self.strategy = strategy
         self.cfg = cfg
         self.start = at.replace(minute=at.minute // 5 * 5, second=0, microsecond=0) + STEP
@@ -94,7 +99,7 @@ class Session:
         estimate = sell(self.pos, bid, "", self.last, self.cfg)["net"] if self.pos and bid else None
         notes = [f"{at:%H:%M:%S}  {msg}" for at, _, msg in reversed(self.events)]
         return dict(**self.strategy.describe(), config=asdict(self.cfg), active=self.active,
-                    decision=self.decision, notes=notes, bid=bid, feed=feed,
+                    remaining=self.remaining, imbalance=self.imbalance, decision=self.decision, notes=notes, bid=bid, feed=feed,
                     start=self.start.strftime("%H:%M"), end=self.end.strftime("%H:%M"),
                     updated=self.last.strftime("%H:%M:%S"), count=self.count,
                     position=asdict(self.pos) if self.pos else None, trade=self.trade,
@@ -195,6 +200,9 @@ class Session:
                 return self.finish(at, "Stop", bid)
             if bid >= self.pos.target:
                 return self.finish(at, "Target", bid)
+            if self.strategy.name == 'adaptive':
+                from .adaptive import trail
+                self.pos = trail(self.pos,bid,self.cfg)
             if at >= self.end:
                 return self.finish(at, "Akhir sesi", bid)
         elif elapsed > LAST_SIGNAL:
@@ -203,7 +211,21 @@ class Session:
             if stamp < cutoff or (at-cutoff).total_seconds() > 45:
                 return self.finish(at, "Kuotasi tidak sesuai dengan waktu sinyal", status="interrupted")
             self.count = elapsed
-            details, signal = explain(self.strategy, bars)
+            if self.strategy.name == 'adaptive':
+                from .adaptive import signal as decide, dynamic
+                from .depth import imbalance
+                ctx = decide(bars[-60:])
+                if not self.stream:
+                    raise FeedError("Mode adaptif memerlukan order book")
+                self.imbalance = imbalance(q)
+                triggered = triggered and self.imbalance >= 0
+                signal = triggered
+                details = (f"{ctx['state']} · {ctx['choice']} · ADX {ctx['adx']:.1f} · "
+                           f"ATR {ctx['atr']:.1f} · imbalance {self.imbalance:.3f}")
+                if triggered:
+                    self.cfg = dynamic(self.base_cfg,ctx,bars[-1].close)
+            else:
+                details, signal = explain(self.strategy, bars)
             self.decision = f"Candle {elapsed}/{LAST_SIGNAL} · " + ("Sinyal beli" if signal else "Tunggu") + " · " + details
             self.note(at, self.decision, "decision")
             if triggered:

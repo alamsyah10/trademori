@@ -9,7 +9,7 @@
 <header><div class="wrap bar">
 <div class="brand"><svg width="33" height="33" viewBox="0 0 34 34" aria-hidden="true"><rect width="34" height="34" rx="10" fill="#26382f"/><path d="M7 23V13m7 13V8m7 15V13m6 7V8" stroke="#c7f38b" stroke-width="3" stroke-linecap="round"/></svg>Trademori</div>
 <nav><button id="backtab" aria-pressed="true">Uji historis</button><button id="papertab" aria-pressed="false">Simulasi langsung</button><button id="archivetab" aria-pressed="false">Riwayat &amp; Analitik</button><button id="labtab" aria-pressed="false">Research Lab</button></nav>
-<span class="badge">● &nbsp; Simulasi saja · 0.9.1</span>
+<span class="badge">● &nbsp; Simulasi saja · 0.9.9</span>
 </div></header>
 <main class="wrap">
 <div class="head"><div><div class="eyebrow">BTC / JPY &nbsp; · &nbsp; SPOT &nbsp; / &nbsp; 5 MENIT</div>
@@ -22,6 +22,11 @@
   <div id="strategyFields" class="row"></div>
   <p id="warmup" role="status"></p>
 </div>
+<div id="seriesPanel" hidden>
+<label><input type="checkbox" id="useAdaptive"> Gunakan Adaptif + order book sebagai pengganti strategi di atas</label>
+<label>Jumlah sesi berurutan<input id="cycles" type="number" value="1" min="1" max="12"></label>
+<p class="fine">Modal virtual diatur ulang tiap sesi. Berhenti saat ada gangguan, batas risiko, atau stop manual.</p>
+</div>
 <div id="backsettings">
 <label>Data pasar<select id="source"><option value="demo">Demo sintetis · 30 hari</option><option value="gmo">GMO Coin · Historis</option><option value="csv">Impor CSV lokal</option></select></label>
 <div id="gmosettings" hidden><label>Periode<select id="days"><option value="7">7 hari</option><option value="30">30 hari</option><option value="90">90 hari</option></select></label><label>Hari terakhir (default kemarin)<input type="date" id="end"></label></div>
@@ -32,7 +37,7 @@
 <div class="row"><label>Fee per sisi (%)<input type="number" id="fee" value="0.05" min="0" max="5" step="0.001" required></label>
 <label>Slippage (%)<input type="number" id="slip" value="0.05" min="0" max="5" step="0.001" required></label></div>
 </fieldset>
-<div class="risk"><div>Risiko terencana <b id="risk"></b></div><div>Stop / target harga <b>−0,8% / +1,6%</b></div><div>Batas transaksi <b>1 per sesi</b></div></div>
+<div class="risk"><div>Risiko terencana <b id="risk"></b></div><div>Stop / target harga <b id="stopPlan">−0,8% / +1,6%</b></div><div>Batas transaksi <b>1 per sesi</b></div></div>
 <button class="primary" id="submit">Jalankan uji →</button>
 <button id="compareButton" type="button">Bandingkan semua strategi</button>
 <button class="stop" id="stop" type="button" hidden>Hentikan simulasi</button>
@@ -196,7 +201,15 @@
 <button value="audit">Audit cache</button><button class="primary" value="run">Jalankan riset →</button>
 </div>
 <p class="fine">Unduh saat cache belum lengkap. Setiap eksperimen memakai data lokal. Jangan jalankan CLI riset bersamaan. Snapshot menerapkan fee taker dan ukuran saat pengambilan.</p>
+<fieldset><legend>Validasi strategi tetap · hanya tanggal bersama</legend>
+<label>Strategi <select name="mode"><option value="adaptive">Adaptif</option><option value="pullback">Trend Pullback</option><option value="vwap">VWAP</option><option value="breakout">Volume Breakout</option></select></label>
+<label>Durasi <select name="duration"><option>2</option><option>4</option><option>8</option></select> jam</label>
+<p>Tanpa optimasi atau latihan. Hari cadangan dikecualikan. Modal diatur ulang per sesi.</p>
+<button value="bench">Uji adaptif</button></fieldset>
 </form></details>
+<div id="benchBox" hidden><h3>Validasi terpisah dari eksperimen tersimpan</h3>
+<p id="benchTitle"></p><div id="benchTable"></div>
+<button id="benchDownload">Unduh JSON validasi</button></div>
 <p id="labMsg" role="status" class="note">Pilih eksperimen atau buka JSON lokal.</p>
 <div id="labAudit"></div>
 <div id="labReport" hidden>

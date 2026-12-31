@@ -98,3 +98,8 @@ async function importLab(){
   assert.equal(dom.get("labExport").disabled,true);
 }
 importLab().catch(error=>{console.error(error);process.exitCode=1;});
+
+vm.runInContext('displaySession({id:"series",active:true,remaining:2,imbalance:0.2,strategy:"adaptive",config:{capital:5000,fee:.0005,slip:.0005},notes:[],params:{},position:null,trade:null})',context);
+assert.equal(dom.get("useAdaptive").checked,true);
+assert.match(dom.get("paperStrategy").textContent,/Imbalance/);
+vm.runInContext("running=false",context);
