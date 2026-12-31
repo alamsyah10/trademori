@@ -242,3 +242,13 @@ unresolved row. Decision events use session_events. Shadow detail holds local
 level fills and costs. Do not add these results to realized paper P&L.
 The independent research.db holds candles(day, payload) and experiments(id, at,
 report). Back it up separately when the research CLI is idle.
+
+## Research Lab v0.9.1
+
+Database terpisah `data/research.db` menyimpan candle per hari bursa dalam
+`candles(day, payload)` dan laporan JSON di `experiments(id, at, report)`.
+Tabel baru `market_rules(id INTEGER PRIMARY KEY, at TEXT NOT NULL, payload TEXT NOT NULL)`
+menyimpan setiap pengambilan aturan publik BTC. Laporan baru memuat salinan
+aturan yang digunakan, asumsi biaya, hash data dan hasil tiap periode.
+Katalog dapat membaca database lama tanpa membuat tabel. Perintah riset
+menginisialisasi tabel yang belum ada. Skema jurnal simulasi tetap sama.
