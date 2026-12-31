@@ -126,3 +126,24 @@ th,td{padding:12px 6px;border-bottom:1px solid #e5ebe5}th{color:#6c7e71;font-wei
 .comparison th small{display:block;margin-top:5px;font-size:11px;font-weight:450;color:#66766c}
 .comparison tbody tr:first-child{background:#f1f6ed;font-weight:700}
 .comparison tbody tr:first-child th{background:#f1f6ed}
+
+/* Research Lab */
+#lab {margin-bottom:54px}
+#lab .flex,.labActions {flex-wrap:wrap}
+#lab .flex label {margin:0}
+.labTools label:first-child {flex:1;min-width:200px}
+#labImport {max-width:230px;padding:6px}
+.labFields {display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:0 14px}
+.labFields label {min-width:0}
+.labActions {display:flex;align-items:center;gap:12px;margin-top:16px}
+.labActions label {margin:0}
+.labActions input {display:inline;width:auto;margin:0}
+.labActions button {padding:11px 16px;width:auto;border:1px solid #b4cabb;border-radius:11px}
+#lab .hero select {color:#243c31;min-width:95px}
+#labChart {display:block;width:100%;max-height:265px;margin:20px 0 10px}
+#labFamily {width:auto;max-width:100%}
+#lab .scroll {max-height:410px}
+#lab table {font-variant-numeric:tabular-nums}
+#lab .hero .flex {gap:12px}
+#labMsg[data-error="true"] {background:#ffebe1;color:#963d28}
+@media(max-width:650px){nav {display:grid;grid-template-columns:1fr 1fr}#lab .stats b {font-size:16px}.labActions button {flex:1}#lab .card {min-width:0}}

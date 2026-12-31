@@ -4,10 +4,11 @@
 <meta name="token" content="__TOKEN__"><title>Trademori · Simulasi BTC/JPY</title>
 <link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script>
 <script src="/journal.js" defer></script>
+<script src="/lab.js" defer></script>
 </head><body>
 <header><div class="wrap bar">
 <div class="brand"><svg width="33" height="33" viewBox="0 0 34 34" aria-hidden="true"><rect width="34" height="34" rx="10" fill="#26382f"/><path d="M7 23V13m7 13V8m7 15V13m6 7V8" stroke="#c7f38b" stroke-width="3" stroke-linecap="round"/></svg>Trademori</div>
-<nav><button id="backtab" aria-pressed="true">Uji historis</button><button id="papertab" aria-pressed="false">Simulasi langsung</button><button id="archivetab" aria-pressed="false">Riwayat &amp; Analitik</button></nav>
+<nav><button id="backtab" aria-pressed="true">Uji historis</button><button id="papertab" aria-pressed="false">Simulasi langsung</button><button id="archivetab" aria-pressed="false">Riwayat &amp; Analitik</button><button id="labtab" aria-pressed="false">Research Lab</button></nav>
 <span class="badge">● &nbsp; Simulasi saja · 0.9.0</span>
 </div></header>
 <main class="wrap">
@@ -162,4 +163,58 @@
   <div id="detailBody" aria-live="polite"></div>
 </dialog>
 </section>
+<section id="lab" hidden aria-label="Research Lab">
+<div class="card flex labTools">
+<label>Eksperimen tersimpan<select id="labSaved"></select></label>
+<button id="labRefresh" class="link">Muat ulang</button>
+<label class="link">Buka JSON lokal<input id="labImport" type="file" accept=".json"></label>
+<button id="labExport" class="link" disabled>Unduh JSON ↓</button>
+</div>
+<details class="card" id="labSetup"><summary>Eksperimen baru · data &amp; asumsi</summary>
+<form id="labForm">
+<div class="labFields">
+<label>Hari akhir JST<input name="end" type="date" required></label>
+<label>Rentang hari<input name="days" type="number" value="365" min="1" max="730" required></label>
+<label>Jam JST (maks. 3)<input name="hours" value="8,14,20" required></label>
+<label>Latihan (hari)<input name="train" type="number" value="60" min="10" max="365" required></label>
+<label>Uji (hari)<input name="test" type="number" value="30" min="7" max="180" required></label>
+<label>Cadangan akhir (hari)<input name="reserve" type="number" value="30" min="0" max="365" required></label>
+<label>Min. transaksi latihan<input name="minimum" type="number" value="5" min="1" max="365" required></label>
+<label>Modal virtual (¥)<input name="capital" type="number" min="1" max="5000" value="5000" required></label>
+<label>Fee manual (%)<input name="fee" type="number" min="0" max="5" step="any" value="0.05" required></label>
+<label>Slippage per sisi (%)<input name="slip" type="number" min="0" max="5" step="any" value="0.05" required></label>
+<label>Spread penuh (%)<input name="spread" type="number" min="0" max="5" step="any" value="0" required></label>
+<label>Aturan BTC spot<select name="rules" id="labRules"></select></label>
+</div>
+<p id="labRuleNote" class="fine"></p>
+<div class="labActions">
+<label><input type="checkbox" name="optimize" checked> Optimasi 24 konfigurasi</label>
+<label><input type="checkbox" name="exact"> Fee tanpa pembulatan</label>
+</div>
+<div class="labActions">
+<button value="rules-fetch">Ambil aturan GMO</button><button value="fetch">Unduh candle</button>
+<button value="audit">Audit cache</button><button class="primary" value="run">Jalankan riset →</button>
+</div>
+<p class="fine">Unduh saat cache belum lengkap. Setiap eksperimen memakai data lokal. Jangan jalankan CLI riset bersamaan. Snapshot menerapkan fee taker dan ukuran saat pengambilan.</p>
+</form></details>
+<p id="labMsg" role="status" class="note">Pilih eksperimen atau buka JSON lokal.</p>
+<div id="labAudit"></div>
+<div id="labReport" hidden>
+<div class="card hero">
+<div class="flex"><span id="labCaption"></span><label>Jam JST<select id="labHour"></select></label></div>
+<p class="metric">Akumulasi P&amp;L pilihan otomatis · data uji</p>
+<div class="line"><strong id="labNet"></strong></div>
+<svg id="labChart" viewBox="0 0 690 200" role="img" aria-label="Akumulasi hasil pilihan otomatis per periode"></svg>
+<div class="flex chartlabel"><span id="labFrom"></span><span id="labTo"></span></div>
+</div>
+<div class="card stats" id="labStats"></div>
+<div class="card"><h2>Perbandingan jam &amp; strategi</h2>
+<p id="labSettings" class="fine"></p><div id="labMatrix"></div>
+<p class="fine">Tiap periode dimulai dari modal awal. Angka dijumlahkan tanpa bunga majemuk. Strategi per keluarga dan pilihan otomatis dinilai terpisah.</p></div>
+<div class="card"><div class="flex"><h2>Hasil tiap periode</h2><select id="labFamily" aria-label="Strategi yang ditinjau"></select></div>
+<div id="labFolds"></div><p class="fine">DD dihitung dari saldo akhir sesi dalam periode tersebut. Stres menggandakan slippage. Simulasi bootstrap menampilkan proporsi jalur negatif dari 1.000 pengambilan sampel ulang. Tanda — berarti data tidak tersedia.</p></div>
+<div class="card"><h2>Kondisi pasar sebelum sesi</h2><div id="labRegime"></div>
+<p class="fine">P&amp;L dikelompokkan menurut perubahan harga selama lima jam pemanasan. Naik di atas 0,5%, turun di bawah −0,5%, sisanya datar.</p></div>
+<div id="labCoverage"></div>
+</div></section>
 </main></body></html>
