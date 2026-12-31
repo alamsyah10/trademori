@@ -10,7 +10,7 @@ from .model import JST
 from .paper import Session
 
 
-MIGRATIONS = ("001_paper.sql", "002_risk.sql")
+MIGRATIONS = ("001_paper.sql", "002_risk.sql", "003_shadow.sql")
 
 
 def timestamp(at: datetime) -> str:
@@ -123,6 +123,8 @@ class Journal:
                         fees = excluded.fees, net_pnl = excluded.net_pnl, exit_reason = excluded.exit_reason
                 """, (sid, state, timestamp(pos.time), str(pos.entry), str(pos.units),
                       str(pos.stop), str(pos.target), str(pos.planned_loss), *exit_fields))
+                from .shadow import record
+                record(db, session)
             db.executemany("""
                 INSERT INTO session_events(session_id, sequence, created_at, event_type, message)
                 VALUES (?, ?, ?, ?, ?)

@@ -37,6 +37,8 @@ class Quote:
     stamp: datetime
     generation: int
     received: float
+    asks: tuple = ()
+    bids: tuple = ()
 
 
 class SubscriptionError(FeedError):
@@ -239,7 +241,11 @@ class OrderBookFeed:
             if previous and (not self._fresh(received, at)
                              or (stamp-previous.stamp).total_seconds() > MAX_AGE):
                 self._break_quote()
-            self._quote = Quote(ask, bid, stamp, self._generation, received)
+            def depth(side):
+                levels = [(Decimal(str(r["price"])), Decimal(str(r["size"]))) for r in item[side]]
+                return tuple(sorted(levels, reverse=side == "bids")[:20])
+
+            self._quote = Quote(ask, bid, stamp, self._generation, received, depth("asks"), depth("bids"))
             self._last_received, self._last_stamp = received, stamp
             self._valid = True
             self._accepted += 1

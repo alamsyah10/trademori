@@ -23,6 +23,7 @@ class Session:
         self.active = True
         self.journal_id = uuid4().hex
         self.events = []
+        self.books = {}
         self.check_entry = None
         self.decision = None
         self.saved_events = 0
@@ -127,6 +128,7 @@ class Session:
                     if not 0 <= (at-self.last).total_seconds() <= MAX_AGE:
                         raise FeedError("Worker melewatkan pembaruan harga.")
                     q = self._check_quote()
+                    self.books["SELL"] = q
                     self.last, self.last_bid = at, q.bid
                     return self.finish(at, "Stop manual (bid WebSocket)", q.bid, status="stopped")
                 except FeedError as exc:
@@ -187,6 +189,8 @@ class Session:
             self.failure = self.retry_since = None
         self.last, self.last_bid = at, bid
         if self.pos:
+            if self.stream and (bid <= self.pos.stop or bid >= self.pos.target or at >= self.end):
+                self.books["SELL"] = q
             if bid <= self.pos.stop:
                 return self.finish(at, "Stop", bid)
             if bid >= self.pos.target:
@@ -213,6 +217,7 @@ class Session:
                     return self.finish(at, reason)
                 if self.stream:
                     self.entry_generation = q.generation
+                    self.books["BUY"] = q
                 self.note(at, f"Beli simulasi {self.pos.units} BTC. Menunggu exit.", "entry")
             elif elapsed == LAST_SIGNAL:
                 return self.finish(at, "Tanpa sinyal")
