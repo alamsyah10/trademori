@@ -13,6 +13,7 @@ from . import backtest, market
 from .comparison import metrics, default_strategies
 from .model import Bar, Settings, STEP, BARS, ZERO, D
 from .strategy import WARMUP
+from .coverage import audit, index_bars
 
 DATA = Path(__file__).resolve().parents[1] / "data"
 DAY = timedelta(days=1)
@@ -55,9 +56,8 @@ def evaluate(bars, days, hour, cfg, train=60, test=30):
         raise ValueError("Jam 06–22 JST dan rentang minimal train + test diperlukan.")
     if any(y-x != DAY for x, y in zip(days, days[1:])):
         raise ValueError("Tanggal harus berurutan.")
-    book = {b.time: b for b in bars}
-    if len(book) != len(bars):
-        raise ValueError("Duplikat candle.")
+    book = index_bars(bars)
+    coverage = audit(book, days, hour)
     eligible, regimes = [], {}
     for d in days:
         start = datetime.combine(d, time(hour))
@@ -99,12 +99,12 @@ def evaluate(bars, days, hour, cfg, train=60, test=30):
         fold["selected_net"] = ZERO if fold["selected"] == "cash" else fold["holdout"][winner.name]["net_pnl"]
     if not any("holdout" in f for f in folds):
         raise ValueError("Tidak ada fold lengkap dengan data valid.")
-    return dict(hour=hour, valid=eligible, folds=folds, unused_tail=(len(days)-train)%test)
+    return dict(hour=hour, valid=eligible, coverage=coverage, folds=folds, unused_tail=(len(days)-train)%test)
 
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("action", choices=["fetch", "run", "list", "show"])
+    p.add_argument("action", choices=["fetch", "run", "audit", "list", "show"])
     p.add_argument("--end", type=date.fromisoformat, default=market.exchange_day(market.now()-timedelta(minutes=1))-DAY)
     p.add_argument("--days", type=int, default=365)
     p.add_argument("--hours", type=int, nargs="+", default=[20])
@@ -136,13 +136,23 @@ def main():
             print("Cache ready", first, a.end)
             return
         cfg = Settings.form(vars(a))
-        rows = db.execute("SELECT payload FROM candles WHERE day BETWEEN ? AND ? ORDER BY day",
+        rows = db.execute("SELECT day,payload FROM candles WHERE day BETWEEN ? AND ? ORDER BY day",
                           (str(first), str(a.end))).fetchall()
-        if len(rows) != (a.end-first).days+1:
+        absent = {first+i*DAY for i in range((a.end-first).days+1)} - {date.fromisoformat(d) for d, _ in rows}
+        bars = []
+        for d, payload in rows:
+            parsed = [Bar.parse(datetime.fromisoformat(t), v) for t, *v in json.loads(payload)]
+            if not parsed or any(str(market.exchange_day(b.time)) != d for b in parsed):
+                p.error("Cache contains invalid exchange day "+d)
+            bars.extend(parsed)
+        if a.action == "audit":
+            book = index_bars(bars)
+            print(json.dumps(dict(results=[audit(book, days, h, absent) for h in a.hours])))
+            return
+        if absent:
             p.error("Cache incomplete. Run fetch with the same range and hours.")
-        bars = [Bar.parse(datetime.fromisoformat(t), v) for payload, in rows for t, *v in json.loads(payload)]
         report = dict(version="0.9.0", settings=vars(a), data_sha256=sha256(
-            "".join(r[0] for r in rows).encode()).hexdigest(),
+            "".join(r[1] for r in rows).encode()).hexdigest(),
             strategies=[s.describe() for s in default_strategies()],
             results=[evaluate(bars, days, h, cfg, a.train, a.test) for h in a.hours])
         with db:
