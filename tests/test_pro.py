@@ -69,3 +69,19 @@ class Protocol(unittest.TestCase):
         high = trail(p,p.entry*D('1.01'),cfg)
         self.assertGreaterEqual(high.stop,p.entry)
         self.assertEqual(trail(high,p.entry,cfg),high)
+
+    def test_depth(self):
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        from contextlib import closing
+        import sqlite3
+        from trademori.depth import record, imbalance
+        from trademori.stream import Quote
+        q = Quote(D(101),D(100),datetime.now(),1,0,((101,D(1)),),((100,D(3)),))
+        with TemporaryDirectory() as d:
+            p = Path(d)/'book.db'
+            self.assertEqual(imbalance(q),D('.5'))
+            for _ in range(2):
+                record(p,'session',q)
+            with closing(sqlite3.connect(p)) as db:
+                self.assertEqual(db.execute('SELECT count(*) FROM samples').fetchone()[0],1)
