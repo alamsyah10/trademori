@@ -12,6 +12,8 @@ import sqlite3
 from pathlib import Path
 from secrets import token_urlsafe
 import threading
+from time import monotonic
+from trademori.ops import exclusive
 from urllib.parse import parse_qsl
 import webbrowser
 
@@ -31,6 +33,7 @@ LOCK = threading.Lock()
 paper = None
 owner = None
 diagnosing_ws = False
+heartbeat = None
 journal = Journal(ROOT / "data" / "trademori.db")
 STORAGE_ERROR = "Jurnal SQLite belum tersimpan. Periksa ruang disk dan izin folder data. Jangan restart dulu."
 
@@ -115,9 +118,11 @@ def worker_step(stream=None, expected=None):
 
 
 def worker(stop):
+    global heartbeat
     current, feed = None, None
     try:
         while not stop.is_set():
+            heartbeat = monotonic()
             with LOCK:
                 candidate = paper if paper and paper.active else None
             if candidate is not current:
@@ -246,6 +251,13 @@ class Handler(BaseHTTPRequestHandler):
         if self.path.startswith("/api/"):
             return self.journal_read()
         if self.path == "/healthz":
+            if heartbeat is not None and monotonic()-heartbeat > 60:
+                return self.reply({"status": "worker_stalled"}, code=503)
+            try:
+                with journal.snapshot() as db:
+                    db.execute("SELECT 1 FROM sessions LIMIT 1")
+            except sqlite3.Error:
+                return self.reply({"status": "journal_unavailable"}, code=503)
             return self.reply({"status": "ok"})
         files = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
                  "/journal.js": ("journal.js", "text/javascript"),
@@ -339,7 +351,7 @@ if __name__ == "__main__":
         raise KeyboardInterrupt
 
     signal.signal(signal.SIGTERM, terminate)
-    with ThreadingHTTPServer((host, 8765), Handler) as srv:
+    with exclusive(journal.path), ThreadingHTTPServer((host, 8765), Handler) as srv:
         journal.initialize(market.now())
         url = "http://127.0.0.1:8765/"
         print(f"Trademori 0.4.2  {url}  |  Simulasi saja. Tekan Ctrl+C untuk berhenti.",flush=True)
@@ -347,6 +359,7 @@ if __name__ == "__main__":
             threading.Timer(.4, webbrowser.open, args=[url]).start()
         stop = threading.Event()
         thread = threading.Thread(target=worker, args=(stop,), daemon=True)
+        heartbeat = monotonic()
         thread.start()
         try:
             srv.serve_forever()
