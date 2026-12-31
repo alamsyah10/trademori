@@ -38,3 +38,15 @@ class Protocol(unittest.TestCase):
         self.assertEqual(context(b)['adx'],0)
         with self.assertRaises(ValueError):
             aggregate(b[:3]+b[4:],15)
+
+    def test_router(self):
+        from unittest.mock import patch
+        from dataclasses import replace
+        from trademori.adaptive import signal
+        bars = candles()
+        self.assertEqual(signal(bars)['choice'],'cash')
+        bars[-1] = replace(bars[-1],high=D(10020000),close=D(10020000))
+        with patch('trademori.adaptive.context',return_value=dict(state='up',atr=D(1000),relative_volume=D(2))):
+            self.assertEqual(signal(bars)['choice'],'breakout')
+            self.assertEqual(signal(bars,'pullback')['choice'],'pullback')
+            self.assertEqual(signal(bars,'vwap')['choice'],'cash')
