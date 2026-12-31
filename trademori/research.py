@@ -14,7 +14,7 @@ from .comparison import metrics, default_strategies
 from .model import Bar, Settings, STEP, BARS, ZERO, D
 from .strategy import WARMUP
 from .coverage import audit, index_bars
-from . import costs
+from . import costs, search
 
 DATA = Path(__file__).resolve().parents[1] / "data"
 DAY = timedelta(days=1)
@@ -53,9 +53,11 @@ def bootstrap(trades, capital, seed=42):
                 pnl_p95=paths[949], negative_paths=sum(n < 0 for n in paths))
 
 
-def evaluate(bars, days, hour, cfg, train=60, test=30):
+def evaluate(bars, days, hour, cfg, train=60, test=30, *, optimize=False, minimum=1, reserve=0):
     if not 6 <= hour <= 22 or min(train, test) < 1 or len(days) < train+test:
         raise ValueError("Jam 06–22 JST dan rentang minimal train + test diperlukan.")
+    if reserve < 0 or minimum < 1 or len(days)-reserve < train+test:
+        raise ValueError("Sampel pelatihan, uji atau cadangan tidak valid.")
     if any(y-x != DAY for x, y in zip(days, days[1:])):
         raise ValueError("Tanggal harus berurutan.")
     book = index_bars(bars)
@@ -76,7 +78,8 @@ def evaluate(bars, days, hour, cfg, train=60, test=30):
         return backtest.simulate(subset, hour, settings, sample, strategy=rule)
 
     folds = []
-    for cut in range(train, len(days)-test+1, test):
+    boundary = len(days)-reserve
+    for cut in range(train, boundary-test+1, test):
         fit = [d for d in days[cut-train:cut] if d in eligible]
         hold = [d for d in days[cut:cut+test] if d in eligible]
         fold = dict(train_start=days[cut-train], train_end=days[cut-1], test_start=days[cut],
@@ -85,23 +88,31 @@ def evaluate(bars, days, hour, cfg, train=60, test=30):
         if not fit or not hold:
             fold["skipped"] = True
             continue
-        candidates = [(rule, metrics(run(rule, fit))) for rule in default_strategies()]
-        winner, stats = max(candidates, key=lambda pair: pair[1]["net_pnl"])
-        fold["training"] = {rule.name: m for rule, m in candidates}
-        fold["selected"] = winner.name if stats["net_pnl"] > 0 else "cash"
+        candidates = []
+        fold["grid"] = {}
+        for family in default_strategies():
+            best, trials = search.fit(family, cfg, lambda r,c: metrics(run(r, fit, c)), optimize, minimum)
+            candidates.append(best)
+            fold["grid"][family.name] = trials
+        qualified = [row for row in candidates if row[2]["trades"] >= minimum and row[2]["net_pnl"] > 0]
+        fold["training"] = {r.name: m for r, _, m in candidates}
+        fold["selected"] = max(qualified, key=lambda row: row[2]["net_pnl"])[0].name if qualified else "cash"
         fold["holdout"] = {}
-        for rule, _ in candidates:
-            result = run(rule, hold)
+        for rule, settings, stats in candidates:
+            result = run(rule, hold, settings)
             trades = result["trades"]
             fold["holdout"][rule.name] = dict(**metrics(result),
-                stress_net=run(rule, hold, replace(cfg, slip=cfg.slip*2))["balance"]-cfg.capital,
+                configuration=search.describe(rule, settings), qualified=stats["trades"] >= minimum,
+                gross_profit=sum((t["net"] for t in trades if t["net"]>0), ZERO),
+                gross_loss=-sum((t["net"] for t in trades if t["net"]<0), ZERO),
+                stress_net=run(rule, hold, replace(settings, slip=settings.slip*2))["balance"]-cfg.capital,
                 bootstrap=bootstrap(trades, cfg.capital),
                 regime_net={k: sum((t["net"] for t in trades if regimes[t["day"]] == k), ZERO)
                             for k in ("up", "down", "flat")})
-        fold["selected_net"] = ZERO if fold["selected"] == "cash" else fold["holdout"][winner.name]["net_pnl"]
+        fold["selected_net"] = ZERO if fold["selected"] == "cash" else fold["holdout"][fold["selected"]]["net_pnl"]
     if not any("holdout" in f for f in folds):
         raise ValueError("Tidak ada fold lengkap dengan data valid.")
-    return dict(hour=hour, valid=eligible, coverage=coverage, folds=folds, unused_tail=(len(days)-train)%test)
+    return dict(hour=hour, valid=eligible, coverage=coverage, folds=folds, reserved=days[boundary:], unused_tail=(boundary-train)%test)
 
 
 def main():
@@ -119,6 +130,9 @@ def main():
     p.add_argument("--spread", default="0")
     p.add_argument("--fee-rounding", choices=["ceil", "exact"], default="ceil")
     p.add_argument("--rules-id", type=int)
+    p.add_argument("--optimize", action="store_true")
+    p.add_argument("--min-trades", type=int, default=1)
+    p.add_argument("--reserve", type=int, default=0)
     a = p.parse_args()
     DATA.mkdir(exist_ok=True)
     with closing(sqlite3.connect(DATA/"research.db")) as db:
@@ -167,7 +181,7 @@ def main():
         report = dict(version="0.9.1", settings=vars(a), execution=asdict(cfg), market_rules=rules, data_sha256=sha256(
             "".join(r[1] for r in rows).encode()).hexdigest(),
             strategies=[s.describe() for s in default_strategies()],
-            results=[evaluate(bars, days, h, cfg, a.train, a.test) for h in a.hours])
+            results=[evaluate(bars, days, h, cfg, a.train, a.test, optimize=a.optimize, minimum=a.min_trades, reserve=a.reserve) for h in a.hours])
         with db:
             cur = db.execute("INSERT INTO experiments(at,report) VALUES (?,?)",
                              (str(market.now()), json.dumps(report, default=str)))

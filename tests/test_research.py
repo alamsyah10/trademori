@@ -30,3 +30,18 @@ class ResearchTests(unittest.TestCase):
         rows = [{"net": r.D(1)}, {"net": r.D(-2)}]
         self.assertEqual(r.bootstrap(rows, 5000), r.bootstrap(rows, 5000))
         self.assertIsNone(r.bootstrap([], 5000))
+
+    def test_grid_never_selects_on_holdout_or_reserved_days(self):
+        bars = market.demo(20, 60)
+        days = sorted({b.time.date() for b in bars})
+        def study(b):
+            return r.evaluate(b, days, 20, r.Settings(), 10, 10, optimize=True, minimum=11, reserve=10)
+        first = study(bars)
+        alt = study(bars[:84*12])
+        self.assertEqual(first["reserved"], days[-10:])
+        self.assertEqual(len(first["folds"]), 1)
+        fold = first["folds"][0]
+        self.assertEqual(fold["grid"], alt["folds"][0]["grid"])
+        self.assertEqual(fold["selected"], "cash")
+        self.assertEqual(fold["selected_net"], 0)
+        self.assertEqual(sum(map(len,fold["grid"].values())), 24)
