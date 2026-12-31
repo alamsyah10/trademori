@@ -9,11 +9,11 @@ DEFAULT = "opening_range_breakout"
 LAST_SIGNAL = 18
 
 
-def breakout(closed: list[Bar]) -> bool:
+def breakout(closed: list[Bar], *, opening=3) -> bool:
     # Decision after a completed candle. No entry in the final 30 minutes.
-    if not 4 <= len(closed) <= LAST_SIGNAL:
+    if not max(4, opening+1) <= len(closed) <= LAST_SIGNAL:
         return False
-    level = max(b.high for b in closed[:3])
+    level = max(b.high for b in closed[:opening])
     last = closed[-1]
     previous_volume = sum(b.volume for b in closed[-4:-1])
     return (closed[-2].close <= level < last.close

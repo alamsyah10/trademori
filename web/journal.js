@@ -153,7 +153,8 @@
 
   const selected = () => Object.fromEntries(new FormData($("filters")));
   $("archivetab").onclick = () => {
-    show("workspace",false);
+    show("lab",false); $("labtab").setAttribute("aria-pressed",false);
+  show("workspace",false);
     show("archive",true);
     for(const id of ["backtab","papertab","archivetab"]) {
       $(id).setAttribute("aria-pressed",id === "archivetab");

@@ -1,6 +1,6 @@
 """Offline research and resumable downloads. Each fold has independent capital."""
 import argparse
-from dataclasses import replace
+from dataclasses import replace, asdict
 from datetime import date, datetime, time, timedelta
 from hashlib import sha256
 import json
@@ -13,6 +13,8 @@ from . import backtest, market
 from .comparison import metrics, default_strategies
 from .model import Bar, Settings, STEP, BARS, ZERO, D
 from .strategy import WARMUP
+from .coverage import audit, index_bars
+from . import costs, search
 
 DATA = Path(__file__).resolve().parents[1] / "data"
 DAY = timedelta(days=1)
@@ -21,6 +23,7 @@ DAY = timedelta(days=1)
 def init(db):
     db.execute("CREATE TABLE IF NOT EXISTS candles(day TEXT PRIMARY KEY, payload TEXT NOT NULL)")
     db.execute("CREATE TABLE IF NOT EXISTS experiments(id INTEGER PRIMARY KEY, at TEXT, report TEXT)")
+    db.execute("CREATE TABLE IF NOT EXISTS market_rules(id INTEGER PRIMARY KEY, at TEXT NOT NULL, payload TEXT NOT NULL)")
 
 
 def download(db, first, last):
@@ -50,14 +53,15 @@ def bootstrap(trades, capital, seed=42):
                 pnl_p95=paths[949], negative_paths=sum(n < 0 for n in paths))
 
 
-def evaluate(bars, days, hour, cfg, train=60, test=30):
+def evaluate(bars, days, hour, cfg, train=60, test=30, *, optimize=False, minimum=1, reserve=0):
     if not 6 <= hour <= 22 or min(train, test) < 1 or len(days) < train+test:
         raise ValueError("Jam 06–22 JST dan rentang minimal train + test diperlukan.")
+    if reserve < 0 or minimum < 1 or len(days)-reserve < train+test:
+        raise ValueError("Sampel pelatihan, uji atau cadangan tidak valid.")
     if any(y-x != DAY for x, y in zip(days, days[1:])):
         raise ValueError("Tanggal harus berurutan.")
-    book = {b.time: b for b in bars}
-    if len(book) != len(bars):
-        raise ValueError("Duplikat candle.")
+    book = index_bars(bars)
+    coverage = audit(book, days, hour)
     eligible, regimes = [], {}
     for d in days:
         start = datetime.combine(d, time(hour))
@@ -74,7 +78,8 @@ def evaluate(bars, days, hour, cfg, train=60, test=30):
         return backtest.simulate(subset, hour, settings, sample, strategy=rule)
 
     folds = []
-    for cut in range(train, len(days)-test+1, test):
+    boundary = len(days)-reserve
+    for cut in range(train, boundary-test+1, test):
         fit = [d for d in days[cut-train:cut] if d in eligible]
         hold = [d for d in days[cut:cut+test] if d in eligible]
         fold = dict(train_start=days[cut-train], train_end=days[cut-1], test_start=days[cut],
@@ -83,28 +88,36 @@ def evaluate(bars, days, hour, cfg, train=60, test=30):
         if not fit or not hold:
             fold["skipped"] = True
             continue
-        candidates = [(rule, metrics(run(rule, fit))) for rule in default_strategies()]
-        winner, stats = max(candidates, key=lambda pair: pair[1]["net_pnl"])
-        fold["training"] = {rule.name: m for rule, m in candidates}
-        fold["selected"] = winner.name if stats["net_pnl"] > 0 else "cash"
+        candidates = []
+        fold["grid"] = {}
+        for family in default_strategies():
+            best, trials = search.fit(family, cfg, lambda r,c: metrics(run(r, fit, c)), optimize, minimum)
+            candidates.append(best)
+            fold["grid"][family.name] = trials
+        qualified = [row for row in candidates if row[2]["trades"] >= minimum and row[2]["net_pnl"] > 0]
+        fold["training"] = {r.name: m for r, _, m in candidates}
+        fold["selected"] = max(qualified, key=lambda row: row[2]["net_pnl"])[0].name if qualified else "cash"
         fold["holdout"] = {}
-        for rule, _ in candidates:
-            result = run(rule, hold)
+        for rule, settings, stats in candidates:
+            result = run(rule, hold, settings)
             trades = result["trades"]
             fold["holdout"][rule.name] = dict(**metrics(result),
-                stress_net=run(rule, hold, replace(cfg, slip=cfg.slip*2))["balance"]-cfg.capital,
+                configuration=search.describe(rule, settings), qualified=stats["trades"] >= minimum,
+                gross_profit=sum((t["net"] for t in trades if t["net"]>0), ZERO),
+                gross_loss=-sum((t["net"] for t in trades if t["net"]<0), ZERO),
+                stress_net=run(rule, hold, replace(settings, slip=settings.slip*2))["balance"]-cfg.capital,
                 bootstrap=bootstrap(trades, cfg.capital),
                 regime_net={k: sum((t["net"] for t in trades if regimes[t["day"]] == k), ZERO)
                             for k in ("up", "down", "flat")})
-        fold["selected_net"] = ZERO if fold["selected"] == "cash" else fold["holdout"][winner.name]["net_pnl"]
+        fold["selected_net"] = ZERO if fold["selected"] == "cash" else fold["holdout"][fold["selected"]]["net_pnl"]
     if not any("holdout" in f for f in folds):
         raise ValueError("Tidak ada fold lengkap dengan data valid.")
-    return dict(hour=hour, valid=eligible, folds=folds, unused_tail=(len(days)-train)%test)
+    return dict(hour=hour, valid=eligible, coverage=coverage, folds=folds, reserved=days[boundary:], unused_tail=(boundary-train)%test)
 
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("action", choices=["fetch", "run", "list", "show"])
+    p.add_argument("action", choices=["fetch", "run", "audit", "list", "show", "rules-fetch", "rules-list"])
     p.add_argument("--end", type=date.fromisoformat, default=market.exchange_day(market.now()-timedelta(minutes=1))-DAY)
     p.add_argument("--days", type=int, default=365)
     p.add_argument("--hours", type=int, nargs="+", default=[20])
@@ -114,10 +127,23 @@ def main():
     p.add_argument("--fee", default="0.05")
     p.add_argument("--slip", default="0.05")
     p.add_argument("--capital", default="5000")
+    p.add_argument("--spread", default="0")
+    p.add_argument("--fee-rounding", choices=["ceil", "exact"], default="ceil")
+    p.add_argument("--rules-id", type=int)
+    p.add_argument("--optimize", action="store_true")
+    p.add_argument("--min-trades", type=int, default=1)
+    p.add_argument("--reserve", type=int, default=0)
     a = p.parse_args()
     DATA.mkdir(exist_ok=True)
     with closing(sqlite3.connect(DATA/"research.db")) as db:
         init(db)
+        if a.action == "rules-fetch":
+            print(json.dumps(costs.snapshot(db, market.now()), default=str))
+            return
+        if a.action == "rules-list":
+            print(json.dumps([costs.load_rules(db, i) for i, in db.execute(
+                "SELECT id FROM market_rules ORDER BY id DESC")], default=str))
+            return
         if a.action == "list":
             print(json.dumps(db.execute("SELECT id,at FROM experiments ORDER BY id DESC").fetchall()))
             return
@@ -135,16 +161,27 @@ def main():
             download(db, first, a.end)
             print("Cache ready", first, a.end)
             return
-        cfg = Settings.form(vars(a))
-        rows = db.execute("SELECT payload FROM candles WHERE day BETWEEN ? AND ? ORDER BY day",
+        rules = costs.load_rules(db, a.rules_id) if a.rules_id is not None else None
+        cfg = costs.configure(vars(a), rules)
+        rows = db.execute("SELECT day,payload FROM candles WHERE day BETWEEN ? AND ? ORDER BY day",
                           (str(first), str(a.end))).fetchall()
-        if len(rows) != (a.end-first).days+1:
+        absent = {first+i*DAY for i in range((a.end-first).days+1)} - {date.fromisoformat(d) for d, _ in rows}
+        bars = []
+        for d, payload in rows:
+            parsed = [Bar.parse(datetime.fromisoformat(t), v) for t, *v in json.loads(payload)]
+            if not parsed or any(str(market.exchange_day(b.time)) != d for b in parsed):
+                p.error("Cache contains invalid exchange day "+d)
+            bars.extend(parsed)
+        if a.action == "audit":
+            book = index_bars(bars)
+            print(json.dumps(dict(results=[audit(book, days, h, absent) for h in a.hours])))
+            return
+        if absent:
             p.error("Cache incomplete. Run fetch with the same range and hours.")
-        bars = [Bar.parse(datetime.fromisoformat(t), v) for payload, in rows for t, *v in json.loads(payload)]
-        report = dict(version="0.9.0", settings=vars(a), data_sha256=sha256(
-            "".join(r[0] for r in rows).encode()).hexdigest(),
+        report = dict(version="0.9.1", settings=vars(a), execution=asdict(cfg), market_rules=rules, data_sha256=sha256(
+            "".join(r[1] for r in rows).encode()).hexdigest(),
             strategies=[s.describe() for s in default_strategies()],
-            results=[evaluate(bars, days, h, cfg, a.train, a.test) for h in a.hours])
+            results=[evaluate(bars, days, h, cfg, a.train, a.test, optimize=a.optimize, minimum=a.min_trades, reserve=a.reserve) for h in a.hours])
         with db:
             cur = db.execute("INSERT INTO experiments(at,report) VALUES (?,?)",
                              (str(market.now()), json.dumps(report, default=str)))

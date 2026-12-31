@@ -6,7 +6,9 @@ A lightweight, local-first algorithmic trading research platform for backtesting
 
 Trademori is a Python research lab for BTC/JPY spot trading. It uses public GMO Coin market data, requires no exchange account or API keys, and uses a pinned WebSocket client for its public spot order book subscription. The dashboard is currently in Indonesian.
 
-**Simulation only (v0.9.0). Trademori cannot place real orders.**
+**Simulation only (v0.9.1). Trademori cannot place real orders.**
+
+[Research Lab](docs/RESEARCH_LAB.md) supports local JSON reports, candle audits, cost assumptions and walk-forward evaluation.
 
 ## Features
 

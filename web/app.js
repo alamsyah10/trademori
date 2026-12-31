@@ -75,6 +75,7 @@ function update(){
   show("checkws",paper && !running); $("checkws").disabled=busy;
   $("backtab").disabled = busy || running;
   $("papertab").disabled = busy && !running;
+  $("labtab").disabled = busy && !running;
   $("archivetab").disabled = busy && !running;
   put("papertab",running ? "● Simulasi langsung" : "Simulasi langsung");
   show("submit",!running);
@@ -88,6 +89,7 @@ function update(){
     source==="demo"?"Data buatan, tanpa koneksi internet.":"CSV lokal · 5 menit · waktu JST. Format ada di README.");
 }
 function tab(isPaper){
+  show("lab",false); $("labtab").setAttribute("aria-pressed",false);
   show("workspace",true);
   show("archive",false);
   $("archivetab").setAttribute("aria-pressed",false);

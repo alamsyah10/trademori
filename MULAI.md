@@ -1,6 +1,6 @@
-# Menjalankan Trademori 0.9.0 di Windows
+# Menjalankan Trademori 0.9.1 di Windows
 
-Sebelum memperbarui, hentikan simulasi lama dan unduh CSV. Sesi v0.1.x tidak bisa dipindahkan otomatis. Jika menjalankan Python lokal, tekan Ctrl+C di terminal lama. Gunakan folder proyek yang sama. Di halaman baru, pastikan terlihat **0.9.0**.
+Sebelum memperbarui, hentikan simulasi lama dan unduh CSV. Sesi v0.1.x tidak bisa dipindahkan otomatis. Jika menjalankan Python lokal, tekan Ctrl+C di terminal lama. Gunakan folder proyek yang sama. Di halaman baru, pastikan terlihat **0.9.1**.
 
 ## Jika data GMO Coin terputus
 
@@ -91,3 +91,8 @@ Perintah menampilkan maksimal 20 sesi terbaru. Jika belum ada sesi, hasilnya kos
 Buat salinan jurnal sebelum menjalankan server baru. Migrasi otomatis mengubah skema
 dari v1 ke v3. Baca [panduan pemulihan dan riset](docs/READINESS.md).
 Server tetap khusus simulasi. Jangan masukkan kredensial ke dashboard.
+
+## Research Lab
+
+Buka tab Research Lab untuk membaca JSON v0.9.0 atau menjalankan riset baru.
+Ikuti [panduan eksperimen](docs/RESEARCH_LAB.md).

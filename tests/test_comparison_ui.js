@@ -66,3 +66,35 @@ blob.text().then(csv=>{
   assert.equal(dom.get("history").hidden,true);
   console.log("Comparison UI render, CSV and tab state OK");
 }).catch(error=>{console.error(error);process.exitCode=1;});
+
+// Exercise the local JSON importer with a legacy report or an optional CLI export.
+Element.prototype.createTHead=Element.prototype.insertRow;
+Element.prototype.createTBody=Element.prototype.insertRow;
+Element.prototype.replaceChildren=function(...items){
+  this.children=items;
+  if(items[0] instanceof context.Option) this.value=items[0].value;
+};
+context.Option=class {constructor(label,value){this.value=String(value);}};
+context.document.getElementById("labMsg").dataset={};
+vm.runInContext(fs.readFileSync(path.join(__dirname,"../web/lab.js"),"utf8"),context);
+const sample={...row("ema_crossover",{}),gross_loss:0,gross_profit:1,regime_net:{up:1,flat:0,down:0}};
+const legacy={version:"0.9.0",settings:{days:90,capital:5000,fee:.05,train:60,test:30,slip:.05},
+  results:[{hour:8,valid:[],unused_tail:0,folds:[{selected:"ema_crossover",selected_net:1,test_days:1,
+    test_start:"2025-01-01",test_end:"2025-01-30",holdout:{ema_crossover:sample}}]}]};
+async function importLab(){
+  const data=process.argv[2]?JSON.parse(fs.readFileSync(process.argv[2],"utf8").replace(/^\uFEFF/,"")):legacy;
+  const read=text=>dom.get("labImport").onchange({target:{files:[{name:"test.json",text:async()=>text}]}});
+  await read(JSON.stringify(data));
+  assert.equal(dom.get("labReport").hidden,false,dom.get("labMsg").textContent);
+  const rows=dom.get("labMatrix").children[0].children[0].children[1].children;
+  for(const [i,set] of data.results.entries()){
+    dom.get("labHour").value=String(i);
+    dom.get("labHour").onchange();
+    console.log(set.hour,dom.get("labNet").textContent,rows.length);
+    assert.doesNotMatch(dom.get("labChart").innerHTML,/NaN/);
+  }
+  if(!process.argv[2]) assert.equal(dom.get("labNet").textContent,"+¥1");
+  await read("{}");
+  assert.equal(dom.get("labExport").disabled,true);
+}
+importLab().catch(error=>{console.error(error);process.exitCode=1;});

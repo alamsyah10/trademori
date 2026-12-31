@@ -17,7 +17,7 @@ from trademori.ops import exclusive
 from urllib.parse import parse_qsl
 import webbrowser
 
-from trademori import analytics, backtest, comparison, market
+from trademori import lab, analytics, backtest, comparison, market
 from trademori.model import Settings
 from trademori.feed import network_budget, FeedError
 from trademori.paper import Session
@@ -150,6 +150,8 @@ def control(action, data):
     with LOCK:
         at = market.now()
         if action == "/start":
+            if lab.status()["status"] == "running":
+                raise ValueError("Tunggu riset selesai.")
             if diagnosing_ws:
                 raise ValueError("Tunggu pemeriksaan WebSocket selesai.")
             if paper and (paper.active or paper.pos):
@@ -260,6 +262,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply({"status": "journal_unavailable"}, code=503)
             return self.reply({"status": "ok"})
         files = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
+                 "/lab.js": ("lab.js", "text/javascript"),
                  "/journal.js": ("journal.js", "text/javascript"),
                  "/style.css": ("style.css", "text/css")}
         if self.path not in files:
@@ -307,7 +310,16 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(self.rfile.read(length))
             if not isinstance(data, dict):
                 raise ValueError("Format permintaan tidak valid.")
-            if self.path in ("/risk", "/halt"):
+            if self.path == "/lab/catalog":
+                result = lab.catalog(data.get("id"))
+            elif self.path == "/lab/status":
+                result = lab.status()
+            elif self.path == "/lab/start":
+                with LOCK:
+                    if diagnosing_ws or (paper and paper.active):
+                        raise ValueError("Tunggu simulasi atau diagnostik selesai.")
+                    result = lab.start(data)
+            elif self.path in ("/risk", "/halt"):
                 from trademori.risk import change, evaluate
                 with journal._connect(readonly=self.path == "/risk") as db:
                     if self.path == "/halt":
@@ -361,7 +373,7 @@ if __name__ == "__main__":
     with exclusive(journal.path), ThreadingHTTPServer((host, 8765), Handler) as srv:
         journal.initialize(market.now())
         url = "http://127.0.0.1:8765/"
-        print(f"Trademori 0.9.0  {url}  |  Simulasi saja. Tekan Ctrl+C untuk berhenti.",flush=True)
+        print(f"Trademori 0.9.1  {url}  |  Simulasi saja. Tekan Ctrl+C untuk berhenti.",flush=True)
         if os.environ.get("TRADEMORI_NO_BROWSER") != "1" and host == "127.0.0.1":
             threading.Timer(.4, webbrowser.open, args=[url]).start()
         stop = threading.Event()
