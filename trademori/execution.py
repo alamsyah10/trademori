@@ -1,7 +1,7 @@
 """Cash-only simulated fills. No exchange connection."""
 from dataclasses import dataclass
 from datetime import datetime
-from decimal import ROUND_CEILING
+from decimal import ROUND_CEILING, ROUND_FLOOR
 from .model import Bar, D, Settings, ONE
 
 
@@ -17,27 +17,37 @@ class Position:
 
 def fee(value: D, cfg: Settings):
     # Assume a single fill, round up per side, ignore any subsequent rebate.
-    return (value * cfg.fee).to_integral_value(rounding=ROUND_CEILING)
+    amount = value * cfg.fee
+    return amount if getattr(cfg, "fee_rounding", "ceil") == "exact" else amount.to_integral_value(rounding=ROUND_CEILING)
+
+
+def fill_price(raw, cfg, buying):
+    slip = cfg.slip + getattr(cfg, "spread", D(0))/2
+    price = raw*(ONE+slip if buying else ONE-slip)
+    tick = getattr(cfg, "tick", D(0))
+    if tick:
+        price = (price/tick).to_integral_value(rounding=ROUND_CEILING if buying else ROUND_FLOOR)*tick
+    return price
 
 
 def pnl(units, entry, raw_exit, cfg):
     value_in = units * entry
-    fill = raw_exit * (ONE - cfg.slip)
+    fill = fill_price(raw_exit, cfg, False)
     value_out = units * fill
     fees = fee(value_in, cfg) + fee(value_out, cfg)
     return fill, fees, value_out - value_in - fees
 
 
 def buy(time: datetime, raw: D, balance: D, cfg: Settings):
-    entry = raw * (ONE + cfg.slip)
+    entry = fill_price(raw, cfg, True)
     stop, target = entry * (ONE - cfg.stop), entry * (ONE + cfg.target)
     # Cap exposure at the starting capital, even after wins.
     budget = min(balance, cfg.capital)
     max_loss = budget * cfg.risk
     # At most two yen rounding overhead is included by checking exact fees.
     cost_per_lot = cfg.step * entry * (ONE + cfg.fee)
-    loss_per_lot = cost_per_lot - cfg.step * stop * (ONE - cfg.slip) * (ONE - cfg.fee)
-    lots = min(budget // cost_per_lot, max_loss // loss_per_lot)
+    loss_per_lot = cost_per_lot - cfg.step * fill_price(stop, cfg, False) * (ONE - cfg.fee)
+    lots = min(budget // cost_per_lot, max_loss // loss_per_lot, getattr(cfg, "max_size", D("1e12")) // cfg.step)
     # For a small lot price, avoid a linear search through all fractional quantities.
     lo, hi = 0, int(lots)
     while lo < hi:
@@ -51,6 +61,8 @@ def buy(time: datetime, raw: D, balance: D, cfg: Settings):
     if not lo:
         return None, "Lot melebihi modal atau risiko"
     units = lo * cfg.step
+    if units < getattr(cfg, "min_size", D(0)):
+        return None, "Di bawah minimum order snapshot"
     if pnl(units, entry, target, cfg)[2] <= 0:
         return None, "Target habis oleh biaya"
     loss = -pnl(units, entry, stop, cfg)[2]

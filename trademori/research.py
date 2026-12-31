@@ -1,6 +1,6 @@
 """Offline research and resumable downloads. Each fold has independent capital."""
 import argparse
-from dataclasses import replace
+from dataclasses import replace, asdict
 from datetime import date, datetime, time, timedelta
 from hashlib import sha256
 import json
@@ -14,6 +14,7 @@ from .comparison import metrics, default_strategies
 from .model import Bar, Settings, STEP, BARS, ZERO, D
 from .strategy import WARMUP
 from .coverage import audit, index_bars
+from . import costs
 
 DATA = Path(__file__).resolve().parents[1] / "data"
 DAY = timedelta(days=1)
@@ -22,6 +23,7 @@ DAY = timedelta(days=1)
 def init(db):
     db.execute("CREATE TABLE IF NOT EXISTS candles(day TEXT PRIMARY KEY, payload TEXT NOT NULL)")
     db.execute("CREATE TABLE IF NOT EXISTS experiments(id INTEGER PRIMARY KEY, at TEXT, report TEXT)")
+    db.execute("CREATE TABLE IF NOT EXISTS market_rules(id INTEGER PRIMARY KEY, at TEXT NOT NULL, payload TEXT NOT NULL)")
 
 
 def download(db, first, last):
@@ -104,7 +106,7 @@ def evaluate(bars, days, hour, cfg, train=60, test=30):
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("action", choices=["fetch", "run", "audit", "list", "show"])
+    p.add_argument("action", choices=["fetch", "run", "audit", "list", "show", "rules-fetch", "rules-list"])
     p.add_argument("--end", type=date.fromisoformat, default=market.exchange_day(market.now()-timedelta(minutes=1))-DAY)
     p.add_argument("--days", type=int, default=365)
     p.add_argument("--hours", type=int, nargs="+", default=[20])
@@ -114,10 +116,20 @@ def main():
     p.add_argument("--fee", default="0.05")
     p.add_argument("--slip", default="0.05")
     p.add_argument("--capital", default="5000")
+    p.add_argument("--spread", default="0")
+    p.add_argument("--fee-rounding", choices=["ceil", "exact"], default="ceil")
+    p.add_argument("--rules-id", type=int)
     a = p.parse_args()
     DATA.mkdir(exist_ok=True)
     with closing(sqlite3.connect(DATA/"research.db")) as db:
         init(db)
+        if a.action == "rules-fetch":
+            print(json.dumps(costs.snapshot(db, market.now()), default=str))
+            return
+        if a.action == "rules-list":
+            print(json.dumps([costs.load_rules(db, i) for i, in db.execute(
+                "SELECT id FROM market_rules ORDER BY id DESC")], default=str))
+            return
         if a.action == "list":
             print(json.dumps(db.execute("SELECT id,at FROM experiments ORDER BY id DESC").fetchall()))
             return
@@ -135,7 +147,8 @@ def main():
             download(db, first, a.end)
             print("Cache ready", first, a.end)
             return
-        cfg = Settings.form(vars(a))
+        rules = costs.load_rules(db, a.rules_id) if a.rules_id is not None else None
+        cfg = costs.configure(vars(a), rules)
         rows = db.execute("SELECT day,payload FROM candles WHERE day BETWEEN ? AND ? ORDER BY day",
                           (str(first), str(a.end))).fetchall()
         absent = {first+i*DAY for i in range((a.end-first).days+1)} - {date.fromisoformat(d) for d, _ in rows}
@@ -151,7 +164,7 @@ def main():
             return
         if absent:
             p.error("Cache incomplete. Run fetch with the same range and hours.")
-        report = dict(version="0.9.0", settings=vars(a), data_sha256=sha256(
+        report = dict(version="0.9.1", settings=vars(a), execution=asdict(cfg), market_rules=rules, data_sha256=sha256(
             "".join(r[1] for r in rows).encode()).hexdigest(),
             strategies=[s.describe() for s in default_strategies()],
             results=[evaluate(bars, days, h, cfg, a.train, a.test) for h in a.hours])
