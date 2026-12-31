@@ -139,3 +139,39 @@ def catalog():
     return [dict(name=name, label=spec.label, description=spec.description,
                  warmup=spec.warmup, fields=[asdict(field) for field in spec.fields])
             for name, spec in REGISTRY.items()]
+
+
+def explain(rule, bars):
+    """Describe the exact completed prefix passed to the signal function."""
+    n = rule.warmup
+    closed = bars[n:]
+    triggered = rule.triggered(bars[:n], closed)
+    p = [b.close for b in bars]
+    args = rule.params
+    values = {}
+    if rule.name == DEFAULT:
+        if len(closed) <= 3:
+            return "Membentuk rentang awal", False
+        level = max(b.high for b in closed[:3])
+        previous = sum(b.volume for b in closed[-4:-1])
+        values = {"Puncak": level, "Close lalu": p[-2], "Close": p[-1],
+                  "Volume": bars[-1].volume, "Rerata volume": previous / 3}
+        checks = {"tembus puncak": p[-2] <= level < p[-1],
+                  "volume naik": bars[-1].volume * 3 > previous > 0}
+    elif rule.name == "ema_crossover":
+        a, b = args["fast"], args["slow"]
+        x, y, u, v = (ema(series, period) for series in (p[:-1], p) for period in (a, b))
+        values = {"Cepat lalu": x, "Lambat lalu": y, "Cepat": u, "Lambat": v}
+        checks = {"cepat sebelumnya ≤ lambat": x <= y, "cepat kini > lambat": u > v}
+    elif rule.name == "rsi_reversion":
+        x, y = (rsi(series, args["period"]) for series in (p[:-1], p))
+        t = args["threshold"]
+        values = {"RSI lalu": x, "RSI": y, "Ambang": t}
+        checks = {"RSI lalu ≤ ambang": x <= t, "RSI kini > ambang": y > t}
+    else:
+        x, y = (lower_band(series, **args) for series in (p[:-1], p))
+        values = {"Close lalu": p[-2], "Pita lalu": x, "Close": p[-1], "Pita": y}
+        checks = {"sebelumnya di bawah pita": p[-2] < x, "kembali ke pita": p[-1] >= y}
+    details = [f"{k} {v:.4f}" for k, v in values.items()]
+    details += [("✓ " if ok else "× ") + k for k, ok in checks.items()]
+    return " · ".join(details), triggered

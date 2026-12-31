@@ -239,6 +239,7 @@ function displaySession(r){
     $("capital").value = r.config.capital;
     for(const key of ["fee","slip"]) $(key).value = +(r.config[key]*100).toFixed(12);
   }
+  show("monitor",!!r.decision);put("decision",r.decision || "");
   running=r.active; session=r.id;
   const feed = r.feed;
   const transports = {connecting:"Menghubungkan",connected:"Terhubung",
@@ -318,7 +319,7 @@ async function request(action){
       put("status","Sesi tidak aktif");
       put("feedStatus","WebSocket · Tidak aktif");put("feedDetail","");
       put("position","Tidak ada transaksi riil. Sesi gagal atau dibatalkan tanpa penutupan baru.");
-      put("price","—"); put("window",""); put("clock","JST"); if(action==="start")$("log").replaceChildren();
+      put("price","—"); put("window",""); put("clock","JST"); if(action==="start"){show("monitor",false);$("log").replaceChildren();}
     }
     put("error",readableError(e));show("error",true);
   }finally{show("loading",false);busy=false;update();}

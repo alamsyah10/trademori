@@ -7,7 +7,7 @@ from . import market
 from .feed import FeedError
 from .model import BARS, STEP
 from .execution import buy, sell
-from .strategy import LAST_SIGNAL, Strategy
+from .strategy import LAST_SIGNAL, Strategy, explain
 from .stream import MAX_AGE
 
 
@@ -23,6 +23,7 @@ class Session:
         self.active = True
         self.journal_id = uuid4().hex
         self.events = []
+        self.decision = None
         self.saved_events = 0
         self.status = "running"
         self.entry_position = None
@@ -91,7 +92,7 @@ class Session:
         estimate = sell(self.pos, bid, "", self.last, self.cfg)["net"] if self.pos and bid else None
         notes = [f"{at:%H:%M:%S}  {msg}" for at, _, msg in reversed(self.events)]
         return dict(**self.strategy.describe(), config=asdict(self.cfg), active=self.active,
-                    notes=notes, bid=bid, feed=feed,
+                    decision=self.decision, notes=notes, bid=bid, feed=feed,
                     start=self.start.strftime("%H:%M"), end=self.end.strftime("%H:%M"),
                     updated=self.last.strftime("%H:%M:%S"), count=self.count,
                     position=asdict(self.pos) if self.pos else None, trade=self.trade,
@@ -197,7 +198,9 @@ class Session:
             if stamp < cutoff or (at-cutoff).total_seconds() > 45:
                 return self.finish(at, "Kuotasi tidak sesuai dengan waktu sinyal", status="interrupted")
             self.count = elapsed
-            n = self.strategy.warmup
+            details, signal = explain(self.strategy, bars)
+            self.decision = f"Candle {elapsed}/{LAST_SIGNAL} · " + ("Sinyal beli" if signal else "Tunggu") + " · " + details
+            self.note(at, self.decision, "decision")
             if triggered:
                 self.pos, reason = buy(at, ask, self.cfg.capital, self.cfg)
                 if not self.pos:
@@ -207,7 +210,4 @@ class Session:
                 self.note(at, f"Beli simulasi {self.pos.units} BTC. Menunggu exit.", "entry")
             elif elapsed == LAST_SIGNAL:
                 return self.finish(at, "Tanpa sinyal")
-            else:
-                self.note(at, f"Candle {elapsed} ditutup. " +
-                          ("Membentuk rentang awal." if not n and elapsed <= 3 else "Belum ada sinyal."))
         return self.report()
