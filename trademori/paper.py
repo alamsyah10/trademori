@@ -23,6 +23,7 @@ class Session:
         self.active = True
         self.journal_id = uuid4().hex
         self.events = []
+        self.check_entry = None
         self.decision = None
         self.saved_events = 0
         self.status = "running"
@@ -202,6 +203,11 @@ class Session:
             self.decision = f"Candle {elapsed}/{LAST_SIGNAL} · " + ("Sinyal beli" if signal else "Tunggu") + " · " + details
             self.note(at, self.decision, "decision")
             if triggered:
+                if self.check_entry:
+                    try:
+                        self.check_entry(at, ask, bid)
+                    except ValueError as exc:
+                        return self.finish(at, str(exc), status="stopped")
                 self.pos, reason = buy(at, ask, self.cfg.capital, self.cfg)
                 if not self.pos:
                     return self.finish(at, reason)

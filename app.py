@@ -101,7 +101,11 @@ def worker_step(stream=None, expected=None):
             return
         try:
             with network_budget():
-                paper.tick(stream)
+                if journal.halted():
+                    paper.note(market.now(), "Halt manual", "risk")
+                    paper.stop_manual(market.now())
+                else:
+                    paper.tick(stream)
         except FeedError as exc:
             paper.connection_error(market.now(), str(exc))
         except Exception:
@@ -149,6 +153,7 @@ def control(action, data):
                 raise ValueError(STORAGE_ERROR)
             candidate = Session(Settings.form(data), at, select(data))
             try:
+                candidate.check_entry = journal.check_entry
                 journal.save(candidate)
             except sqlite3.Error as exc:
                 logging.exception("Could not start paper journal")

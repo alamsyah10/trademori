@@ -83,7 +83,8 @@ class FeedTests(TestCase):
                 start=app.control("/start",dict(capital=5000,fee=.05,slip=.05))
             self.assertTrue(start["active"])
             self.open.side_effect=URLError(TimeoutError())
-            app.worker_step()
+            with patch.object(app.journal, "halted", return_value=False):
+                app.worker_step()
             end=app.control("/tick",dict(id=start["id"]))
             self.assertTrue(end["active"])
             self.assertIsNone(end["bid"])
