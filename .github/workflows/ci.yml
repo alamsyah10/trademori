@@ -15,8 +15,11 @@ concurrency:
 
 jobs:
   quality:
-    name: Python and JavaScript checks
-    runs-on: ubuntu-latest
+    name: Python and JavaScript checks (${{ matrix.os }})
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
@@ -58,6 +61,10 @@ jobs:
           curl --fail --silent --show-error http://127.0.0.1:8765/ -o /dev/null
       - name: Run tests inside container
         run: docker compose exec -T trademori uv run --no-project python -m unittest discover -s tests -v
+      - name: Check worker journal and backup
+        run: |
+          docker compose exec -T trademori python -m trademori.ops check
+          docker compose exec -T trademori python -m trademori.ops backup /tmp/ci.db
       - name: Check SQLite persistence across container recreation
         run: |
           # Exercise the same controls offline, without starting a market worker.

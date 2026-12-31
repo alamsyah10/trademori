@@ -1,6 +1,6 @@
-# Menjalankan Trademori 0.5.0 di Windows
+# Menjalankan Trademori 0.9.0 di Windows
 
-Sebelum memperbarui, hentikan simulasi lama dan unduh CSV. Sesi v0.1.x tidak bisa dipindahkan otomatis. Jika menjalankan Python lokal, tekan Ctrl+C di terminal lama. Gunakan folder proyek yang sama. Di halaman baru, pastikan terlihat **0.5.0**.
+Sebelum memperbarui, hentikan simulasi lama dan unduh CSV. Sesi v0.1.x tidak bisa dipindahkan otomatis. Jika menjalankan Python lokal, tekan Ctrl+C di terminal lama. Gunakan folder proyek yang sama. Di halaman baru, pastikan terlihat **0.9.0**.
 
 ## Jika data GMO Coin terputus
 
@@ -85,3 +85,9 @@ Perintah menampilkan maksimal 20 sesi terbaru. Jika belum ada sesi, hasilnya kos
 - Gunakan nama proyek Compose yang sama. Hindari `docker compose down -v` karena akan menghapus volume beserta riwayatnya.
 - Setelah restart, sesi aktif sebelumnya dicatat sebagai `interrupted`. Jika ada posisi terbuka, statusnya `unresolved` tanpa harga jual atau laba akhir. Sesi baru dimulai dengan saldo virtual baru.
 - Jika penulisan gagal, periksa ruang disk dan izin folder data. Biarkan server mencoba menyimpan ulang sebelum memulai ulang aplikasi.
+
+## Pembaruan v0.9
+
+Buat salinan jurnal sebelum menjalankan server baru. Migrasi otomatis mengubah skema
+dari v1 ke v3. Baca [panduan pemulihan dan riset](docs/READINESS.md).
+Server tetap khusus simulasi. Jangan masukkan kredensial ke dashboard.

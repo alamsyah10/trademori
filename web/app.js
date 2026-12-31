@@ -78,6 +78,7 @@ function update(){
   $("archivetab").disabled = busy && !running;
   put("papertab",running ? "● Simulasi langsung" : "Simulasi langsung");
   show("submit",!running);
+  show("paperLimits",paper);
   show("stop",running);
   $("stop").disabled = busy;
   put("risk",yen(Number($("capital").value)*.005));
@@ -239,6 +240,7 @@ function displaySession(r){
     $("capital").value = r.config.capital;
     for(const key of ["fee","slip"]) $(key).value = +(r.config[key]*100).toFixed(12);
   }
+  show("monitor",!!r.decision);put("decision",r.decision || "");
   running=r.active; session=r.id;
   const feed = r.feed;
   const transports = {connecting:"Menghubungkan",connected:"Terhubung",
@@ -318,7 +320,7 @@ async function request(action){
       put("status","Sesi tidak aktif");
       put("feedStatus","WebSocket · Tidak aktif");put("feedDetail","");
       put("position","Tidak ada transaksi riil. Sesi gagal atau dibatalkan tanpa penutupan baru.");
-      put("price","—"); put("window",""); put("clock","JST"); if(action==="start")$("log").replaceChildren();
+      put("price","—"); put("window",""); put("clock","JST"); if(action==="start"){show("monitor",false);$("log").replaceChildren();}
     }
     put("error",readableError(e));show("error",true);
   }finally{show("loading",false);busy=false;update();}
@@ -331,6 +333,21 @@ $("compareButton").onclick=()=>{
     if(!$(id).reportValidity())return;
   }
   request("compare");
+};
+async function riskAction(action){
+  try {
+    const r = await api(action,{});
+    const limits = r.reasons.join(" · ") || "Tidak ada blokir pada pemeriksaan ini";
+    put("riskSummary", "Realisasi hari ini " + yen(r.day) + " · minggu ini " + yen(r.week)
+      + " · drawdown " + yen(r.drawdown) + " · entry " + r.entries + "/3 · " + limits
+      + (r.reasons.includes("Halt manual") ? ". Buka blokir melalui CLI setelah pemeriksaan." : ""));
+  } catch(e) {
+    put("riskSummary","Status belum terkonfirmasi. Periksa jurnal dan terminal.");
+  }
+}
+$("riskCheck").onclick=()=>riskAction("risk");
+$("emergency").onclick=()=>{
+  if(window.confirm("Hentikan simulasi dan blokir sesi baru sampai dibuka lewat CLI?")) riskAction("halt");
 };
 $("stop").onclick=()=>request("stop");
 window.addEventListener("pagehide",()=>clearTimeout(timer));

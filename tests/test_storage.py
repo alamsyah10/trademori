@@ -96,7 +96,7 @@ class StorageTests(unittest.TestCase):
         self.assertEqual(row["exit_reason"], "Target")
         self.assertEqual(row["net_pnl"], str(app.paper.trade["net"]))
         self.assertEqual(row["fees"], str(app.paper.trade["fees"]))
-        self.assertEqual(self.events(), ["start", "candle", "candle", "candle", "entry", "exit"])
+        self.assertEqual(self.events(), ["start", "decision", "decision", "decision", "decision", "entry", "exit"])
         first, = self.journal.recent()
         self.assertEqual(first["status"], "completed")
         self.assertEqual(D(first["final_balance"]), D(CFG["capital"]) + D(row["net_pnl"]))

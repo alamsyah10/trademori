@@ -43,6 +43,21 @@ class JournalApiTests(unittest.TestCase):
         finally:
             conn.close()
 
+    def test_risk_control(self):
+        for path, token, status in [("/halt", "", 403), ("/risk", app.TOKEN, 200),
+                                    ("/halt", app.TOKEN, 200)]:
+            conn = HTTPConnection("127.0.0.1", self.server.server_port, timeout=4)
+            try:
+                conn.request("POST", path, "{}", headers={"X-Session": token})
+                response = conn.getresponse()
+                data = json.loads(response.read())
+                self.assertEqual(response.status, status)
+                if status == 200:
+                    self.assertEqual("Halt manual" in data["reasons"], path == "/halt")
+            finally:
+                conn.close()
+        self.assertTrue(self.journal.halted())
+
     def test_same_host_and_token_required(self):
         self.get(expected=403, Host="example.org")
         for path in ("", ".csv", "/" + "a" * 32):

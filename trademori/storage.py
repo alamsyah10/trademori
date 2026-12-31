@@ -10,7 +10,7 @@ from .model import JST
 from .paper import Session
 
 
-MIGRATIONS = ("001_paper.sql",)
+MIGRATIONS = ("001_paper.sql", "002_risk.sql", "003_shadow.sql")
 
 
 def timestamp(at: datetime) -> str:
@@ -68,6 +68,16 @@ class Journal:
             WHERE status = 'running'
         """, (reason,))
 
+    def halted(self):
+        from .risk import halted
+        with self._connect(readonly=True) as db:
+            return halted(db)
+
+    def check_entry(self, at, ask, bid):
+        from .risk import guard
+        with self._connect(readonly=True) as db:
+            guard(db, at, ask, bid)
+
     def save(self, session: Session):
         """Commit state and events together. Do not write on unchanged quote polls."""
         if session.saved_events == len(session.events):
@@ -81,6 +91,10 @@ class Journal:
 
         config = dict(asdict(session.cfg), params=session.strategy.params, warmup=session.strategy.warmup)
         with self._connect() as db:
+            if not session.saved_events and session.active and len(session.events) == 1:
+                from .risk import guard
+                db.execute("BEGIN IMMEDIATE")
+                guard(db, session.events[0][0])
             db.execute("""
                 INSERT INTO sessions(id, strategy_name, strategy_config, initial_balance,
                     created_at, window_start, window_end, status, ended_at, end_reason, final_balance)
@@ -109,6 +123,8 @@ class Journal:
                         fees = excluded.fees, net_pnl = excluded.net_pnl, exit_reason = excluded.exit_reason
                 """, (sid, state, timestamp(pos.time), str(pos.entry), str(pos.units),
                       str(pos.stop), str(pos.target), str(pos.planned_loss), *exit_fields))
+                from .shadow import record
+                record(db, session)
             db.executemany("""
                 INSERT INTO session_events(session_id, sequence, created_at, event_type, message)
                 VALUES (?, ?, ?, ?, ?)

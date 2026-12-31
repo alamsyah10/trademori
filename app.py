@@ -12,6 +12,8 @@ import sqlite3
 from pathlib import Path
 from secrets import token_urlsafe
 import threading
+from time import monotonic
+from trademori.ops import exclusive
 from urllib.parse import parse_qsl
 import webbrowser
 
@@ -31,6 +33,7 @@ LOCK = threading.Lock()
 paper = None
 owner = None
 diagnosing_ws = False
+heartbeat = None
 journal = Journal(ROOT / "data" / "trademori.db")
 STORAGE_ERROR = "Jurnal SQLite belum tersimpan. Periksa ruang disk dan izin folder data. Jangan restart dulu."
 
@@ -101,7 +104,11 @@ def worker_step(stream=None, expected=None):
             return
         try:
             with network_budget():
-                paper.tick(stream)
+                if journal.halted():
+                    paper.note(market.now(), "Halt manual", "risk")
+                    paper.stop_manual(market.now())
+                else:
+                    paper.tick(stream)
         except FeedError as exc:
             paper.connection_error(market.now(), str(exc))
         except Exception:
@@ -111,9 +118,11 @@ def worker_step(stream=None, expected=None):
 
 
 def worker(stop):
+    global heartbeat
     current, feed = None, None
     try:
         while not stop.is_set():
+            heartbeat = monotonic()
             with LOCK:
                 candidate = paper if paper and paper.active else None
             if candidate is not current:
@@ -149,6 +158,7 @@ def control(action, data):
                 raise ValueError(STORAGE_ERROR)
             candidate = Session(Settings.form(data), at, select(data))
             try:
+                candidate.check_entry = journal.check_entry
                 journal.save(candidate)
             except sqlite3.Error as exc:
                 logging.exception("Could not start paper journal")
@@ -241,6 +251,13 @@ class Handler(BaseHTTPRequestHandler):
         if self.path.startswith("/api/"):
             return self.journal_read()
         if self.path == "/healthz":
+            if heartbeat is not None and monotonic()-heartbeat > 60:
+                return self.reply({"status": "worker_stalled"}, code=503)
+            try:
+                with journal.snapshot() as db:
+                    db.execute("SELECT 1 FROM sessions LIMIT 1")
+            except sqlite3.Error:
+                return self.reply({"status": "journal_unavailable"}, code=503)
             return self.reply({"status": "ok"})
         files = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
                  "/journal.js": ("journal.js", "text/javascript"),
@@ -251,8 +268,37 @@ class Handler(BaseHTTPRequestHandler):
         body = (WEB/path).read_bytes().replace(b"__TOKEN__", TOKEN.encode())
         self.reply(body, mime)
 
+    def discard_denied_body(self):
+        # A close with unread POST bytes can reset the TCP connection on Windows.
+        # Bound the work, never parse unauthorized content or wait for 100-continue.
+        self.close_connection = True
+        lengths = self.headers.get_all("Content-Length", [])
+        if len(lengths) != 1 or "Transfer-Encoding" in self.headers or "Expect" in self.headers:
+            return
+        if not re.fullmatch(r"[0-9]{1,5}", lengths[0]) or not 0 < int(lengths[0]) <= 65536:
+            return
+        from time import monotonic
+        remaining = int(lengths[0])
+        previous = self.connection.gettimeout()
+        deadline = monotonic() + 0.5
+        try:
+            while remaining:
+                budget = deadline - monotonic()
+                if budget <= 0:
+                    break
+                self.connection.settimeout(budget)
+                chunk = self.rfile.read1(remaining)
+                if not chunk:
+                    break
+                remaining -= len(chunk)
+        except OSError:
+            pass
+        finally:
+            self.connection.settimeout(previous)
+
     def do_POST(self):
         if not self.local() or self.headers.get("X-Session") != TOKEN:
+            self.discard_denied_body()
             return self.reply({"error":"Muat ulang halaman."}, code=403)
         try:
             length = int(self.headers.get("Content-Length","0"))
@@ -261,7 +307,14 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(self.rfile.read(length))
             if not isinstance(data, dict):
                 raise ValueError("Format permintaan tidak valid.")
-            if self.path == "/check":
+            if self.path in ("/risk", "/halt"):
+                from trademori.risk import change, evaluate
+                with journal._connect(readonly=self.path == "/risk") as db:
+                    if self.path == "/halt":
+                        db.execute("BEGIN IMMEDIATE")
+                        change(db, market.now(), "halt", "Dashboard")
+                    result = evaluate(db, market.now())
+            elif self.path == "/check":
                 result = market.diagnose()
             elif self.path == "/check-ws":
                 result = check_websocket()
@@ -305,14 +358,15 @@ if __name__ == "__main__":
         raise KeyboardInterrupt
 
     signal.signal(signal.SIGTERM, terminate)
-    with ThreadingHTTPServer((host, 8765), Handler) as srv:
+    with exclusive(journal.path), ThreadingHTTPServer((host, 8765), Handler) as srv:
         journal.initialize(market.now())
         url = "http://127.0.0.1:8765/"
-        print(f"Trademori 0.4.2  {url}  |  Simulasi saja. Tekan Ctrl+C untuk berhenti.",flush=True)
+        print(f"Trademori 0.9.0  {url}  |  Simulasi saja. Tekan Ctrl+C untuk berhenti.",flush=True)
         if os.environ.get("TRADEMORI_NO_BROWSER") != "1" and host == "127.0.0.1":
             threading.Timer(.4, webbrowser.open, args=[url]).start()
         stop = threading.Event()
         thread = threading.Thread(target=worker, args=(stop,), daemon=True)
+        heartbeat = monotonic()
         thread.start()
         try:
             srv.serve_forever()

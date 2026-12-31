@@ -6,9 +6,11 @@ A lightweight, local-first algorithmic trading research platform for backtesting
 
 Trademori is a Python research lab for BTC/JPY spot trading. It uses public GMO Coin market data, requires no exchange account or API keys, and uses a pinned WebSocket client for its public spot order book subscription. The dashboard is currently in Indonesian.
 
-**Simulation only (v0.5.0). Trademori cannot place real orders.**
+**Simulation only (v0.9.0). Trademori cannot place real orders.**
 
 ## Features
+
+- [v0.9 operations and research](docs/READINESS.md) including signal explanations, rolling validation, risk controls, depth simulation, optional read-only account checks and backup.
 
 - [Four strategies](#strategy-selection) shared by historical and paper sessions.
 - Historical backtesting using public candles, local CSV files, or synthetic demo data.
@@ -45,7 +47,7 @@ docker compose logs -f
 docker compose down
 ```
 
-Stop the virtual session and export any CSV you want before rebuilding. Keep Docker and the computer awake during a run. The published port is loopback-only. Do not expose the dashboard to other hosts or untrusted containers. The health check verifies HTTP liveness only.
+Stop the virtual session and export any CSV you want before rebuilding. Keep Docker and the computer awake during a run. The published port is loopback-only. Do not expose the dashboard to other hosts or untrusted containers. The health check verifies the HTTP server, journal access and worker heartbeat.
 
 ### Local execution with uv
 
@@ -59,7 +61,7 @@ Python 3.11+ also works after installing `requirements.txt` in a virtual environ
 
 The browser starts and stops paper sessions. A Python worker keeps the active
 session running when the tab closes. Backtests and paper sessions share the
-same signal and cost calculations, but only paper sessions write to SQLite.
+same signal and cost calculations, and use separate storage for journal and offline experiments.
 
 ```mermaid
 flowchart TD
@@ -246,7 +248,7 @@ time,open,high,low,close,volume
 2026-01-01 20:00,10000000,10020000,9995000,10015000,0.7
 ```
 
-Reopening the browser retrieves the current session while the worker is running. A manual stop uses a fresh WebSocket bid only when the feed is healthy and continuous since entry. Feed counters are frozen at session end and a compact summary is stored as a journal event. An unresolved position blocks new sessions in the current process. Its journal entry remains unresolved after restart.
+Reopening the browser retrieves the current session while the worker is running. A manual stop uses a fresh WebSocket bid only when the feed is healthy and continuous since entry. Feed counters are frozen at session end and a compact summary is stored as a journal event. Unreviewed unresolved positions block new sessions across restarts. See the recovery guide.
 
 ## Experiment design
 
@@ -278,7 +280,7 @@ The second command is a manual live connectivity diagnostic, not a CI requiremen
 
 ## Roadmap
 
-Planned features include explicit unresolved-position review and recovery research, out-of-sample evaluation, and reproducible experiment persistence with separately recorded validation samples.
+Remaining work includes independent forward validation, exchange execution reconciliation, live protection and recovery drills.
 
 ## Before any live integration
 
