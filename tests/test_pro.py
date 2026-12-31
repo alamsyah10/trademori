@@ -1,0 +1,31 @@
+import unittest
+from datetime import datetime, timedelta
+from trademori.model import Bar, D, STEP
+from trademori import validation as v, costs, execution
+
+
+def candles(n=84, start=datetime(2026,1,5,3)):
+    return [Bar(start+i*STEP,D(10000000),D(10010000),D(9990000),D(10000000),D(1))
+            for i in range(n)]
+
+
+class Protocol(unittest.TestCase):
+    def test_calendar(self):
+        at = datetime(2026,1,10,9)
+        self.assertTrue(v.maintenance(at))
+        self.assertFalse(v.maintenance(at+timedelta(minutes=130)))
+        self.assertFalse(v.maintenance(at-timedelta(days=1)))
+
+    def test_common(self):
+        bars = candles()
+        book = {b.time:b for b in bars}
+        days = [bars[0].time.date()]
+        self.assertEqual(v.shared(book,days,[8])[0], days)
+        self.assertFalse(v.shared(book,days,[8,14])[0])
+
+    def test_attribution(self):
+        c = costs.ResearchSettings(spread=D('.0005'),tick=D(1))
+        p,_ = execution.buy(datetime.now(),D(10000001),c.capital,c)
+        t = execution.sell(p,D(10000200),'end',p.time,c)
+        a = v.attribution(t,D(10000001),D(10000200),c)
+        self.assertEqual(a.pop('zero_cost')-sum(a.values())-t['fees'],t['net'])
