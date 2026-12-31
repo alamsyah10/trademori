@@ -307,7 +307,14 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(self.rfile.read(length))
             if not isinstance(data, dict):
                 raise ValueError("Format permintaan tidak valid.")
-            if self.path == "/check":
+            if self.path in ("/risk", "/halt"):
+                from trademori.risk import change, evaluate
+                with journal._connect(readonly=self.path == "/risk") as db:
+                    if self.path == "/halt":
+                        db.execute("BEGIN IMMEDIATE")
+                        change(db, market.now(), "halt", "Dashboard")
+                    result = evaluate(db, market.now())
+            elif self.path == "/check":
                 result = market.diagnose()
             elif self.path == "/check-ws":
                 result = check_websocket()

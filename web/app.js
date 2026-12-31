@@ -78,6 +78,7 @@ function update(){
   $("archivetab").disabled = busy && !running;
   put("papertab",running ? "● Simulasi langsung" : "Simulasi langsung");
   show("submit",!running);
+  show("paperLimits",paper);
   show("stop",running);
   $("stop").disabled = busy;
   put("risk",yen(Number($("capital").value)*.005));
@@ -332,6 +333,21 @@ $("compareButton").onclick=()=>{
     if(!$(id).reportValidity())return;
   }
   request("compare");
+};
+async function riskAction(action){
+  try {
+    const r = await api(action,{});
+    const limits = r.reasons.join(" · ") || "Tidak ada blokir pada pemeriksaan ini";
+    put("riskSummary", "Realisasi hari ini " + yen(r.day) + " · minggu ini " + yen(r.week)
+      + " · drawdown " + yen(r.drawdown) + " · entry " + r.entries + "/3 · " + limits
+      + (r.reasons.includes("Halt manual") ? ". Buka blokir melalui CLI setelah pemeriksaan." : ""));
+  } catch(e) {
+    put("riskSummary","Status belum terkonfirmasi. Periksa jurnal dan terminal.");
+  }
+}
+$("riskCheck").onclick=()=>riskAction("risk");
+$("emergency").onclick=()=>{
+  if(window.confirm("Hentikan simulasi dan blokir sesi baru sampai dibuka lewat CLI?")) riskAction("halt");
 };
 $("stop").onclick=()=>request("stop");
 window.addEventListener("pagehide",()=>clearTimeout(timer));

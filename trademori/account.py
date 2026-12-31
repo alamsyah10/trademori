@@ -16,7 +16,7 @@ def get(resource, key, secret):
     path = {"assets": "/v1/account/assets", "orders": "/v1/activeOrders",
             "fills": "/v1/latestExecutions"}[resource]
     query = "" if resource == "assets" else "?symbol=BTC&page=1&count=100"
-    if not key or not secret or not key.isascii() or not key.isalnum():
+    if not key or not secret or not key.isascii() or not key.isprintable() or " " in key:
         raise ValueError("Invalid credentials")
     stamp = str(time.time_ns()//1000000)
     signature = hmac.new(secret.encode(), (stamp+"GET"+path).encode(), hashlib.sha256).hexdigest()
