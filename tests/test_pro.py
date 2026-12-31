@@ -29,3 +29,12 @@ class Protocol(unittest.TestCase):
         t = execution.sell(p,D(10000200),'end',p.time,c)
         a = v.attribution(t,D(10000001),D(10000200),c)
         self.assertEqual(a.pop('zero_cost')-sum(a.values())-t['fees'],t['net'])
+
+    def test_aggregate(self):
+        from trademori.regime import aggregate, context
+        b = candles(65)
+        self.assertEqual(len(aggregate(b,60)),5)
+        self.assertEqual(len(aggregate(b,15)),21)
+        self.assertEqual(context(b)['adx'],0)
+        with self.assertRaises(ValueError):
+            aggregate(b[:3]+b[4:],15)
