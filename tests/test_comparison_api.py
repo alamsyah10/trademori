@@ -63,6 +63,34 @@ class ComparisonApiTests(unittest.TestCase):
         error = self.post(dict(self.payload, source="csv", csv=csv(bars[1:84])), 400)
         self.assertIn("pemanasan", error["error"])
 
+    def test_denied_body_consumed_without_parsing(self):
+        from email.message import Message
+        from io import BytesIO
+        from unittest.mock import Mock
+        h = object.__new__(app.Handler)
+        h.server = Mock(server_port=8765)
+        h.headers = Message()
+        h.headers["Host"] = "example.org"
+        h.headers["Content-Length"] = "7"
+        h.rfile = BytesIO(b"invalid")
+        h.connection = Mock()
+        h.connection.gettimeout.return_value = None
+        h.reply = Mock()
+        with patch.object(app.json, "loads", side_effect=AssertionError("unauthorized body")):
+            h.do_POST()
+        self.assertEqual(h.rfile.tell(), 7)
+        self.assertEqual(h.reply.call_args.kwargs["code"], 403)
+        h.connection.settimeout.assert_called_with(None)
+        h.headers.replace_header("Content-Length", "65537")
+        h.rfile.seek(0)
+        h.do_POST()
+        self.assertEqual(h.rfile.tell(), 0)
+
+    def test_repeated_forbidden_posts(self):
+        for _ in range(15):
+            self.post(expected=403, **{"X-Session": ""})
+            self.post(expected=403, Host="example.org")
+
     def test_guard_and_invalid_inputs(self):
         self.post(expected=403, **{"X-Session": ""})
         self.post(expected=403, Host="example.org")

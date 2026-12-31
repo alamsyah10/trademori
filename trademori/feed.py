@@ -109,7 +109,7 @@ REST = RateLimiter()
 
 
 def public(path):
-    if not re.fullmatch(r"status|ticker\?symbol=BTC|klines\?symbol=BTC&interval=5min&date=\d{8}", path):
+    if not re.fullmatch(r"status|symbols|ticker\?symbol=BTC|klines\?symbol=BTC&interval=5min&date=\d{8}", path):
         raise FeedError("Hanya data publik BTC yang didukung.")
     label = path.split("?")[0]
     if label == "klines":

@@ -256,8 +256,37 @@ class Handler(BaseHTTPRequestHandler):
         body = (WEB/path).read_bytes().replace(b"__TOKEN__", TOKEN.encode())
         self.reply(body, mime)
 
+    def discard_denied_body(self):
+        # A close with unread POST bytes can reset the TCP connection on Windows.
+        # Bound the work, never parse unauthorized content or wait for 100-continue.
+        self.close_connection = True
+        lengths = self.headers.get_all("Content-Length", [])
+        if len(lengths) != 1 or "Transfer-Encoding" in self.headers or "Expect" in self.headers:
+            return
+        if not re.fullmatch(r"[0-9]{1,5}", lengths[0]) or not 0 < int(lengths[0]) <= 65536:
+            return
+        from time import monotonic
+        remaining = int(lengths[0])
+        previous = self.connection.gettimeout()
+        deadline = monotonic() + 0.5
+        try:
+            while remaining:
+                budget = deadline - monotonic()
+                if budget <= 0:
+                    break
+                self.connection.settimeout(budget)
+                chunk = self.rfile.read1(remaining)
+                if not chunk:
+                    break
+                remaining -= len(chunk)
+        except OSError:
+            pass
+        finally:
+            self.connection.settimeout(previous)
+
     def do_POST(self):
         if not self.local() or self.headers.get("X-Session") != TOKEN:
+            self.discard_denied_body()
             return self.reply({"error":"Muat ulang halaman."}, code=403)
         try:
             length = int(self.headers.get("Content-Length","0"))
